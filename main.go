@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -109,6 +110,9 @@ type State struct {
 	X10      Ext10
 	X11      Ext11
 	X12      Ext12
+	X13      Ext13
+	X14      Ext14
+	X15      Ext15
 	Users    map[string]*User
 	Posts    []*Post
 	Msgs     []Msg
@@ -410,6 +414,14 @@ func api(path string, f func(u *User, w http.ResponseWriter, r *http.Request)) {
 			fail(w, 403, "This account is banned")
 			return
 		}
+		if x15().Maint && !ccCan(u, "admin.access") {
+			mm := x15().MaintMsg
+			if mm == "" {
+				mm = "Amlink is down for a short maintenance. Please try again soon."
+			}
+			fail(w, 503, mm)
+			return
+		}
 		u.Seen = now()
 		// Cloudflare's country header is a country-level signal (not GPS).
 		// Only trust it when the app is behind Cloudflare; unknown is shown otherwise.
@@ -497,7 +509,8 @@ func main() {
 	})
 
 	http.HandleFunc("/api/login", func(w http.ResponseWriter, r *http.Request) {
-		resp, e := hc.Get("https://oauth2.googleapis.com/tokeninfo?id_token=" + url.QueryEscape(in(r)["credential"]))
+		lb := in(r)
+		resp, e := hc.Get("https://oauth2.googleapis.com/tokeninfo?id_token=" + url.QueryEscape(lb["credential"]))
 		if e != nil {
 			fail(w, 502, "Google check failed")
 			return
@@ -513,9 +526,14 @@ func main() {
 		defer mu.Unlock()
 		u := S.Users[t.Sub]
 		if u == nil {
+			if m := growBetaCheck(lb["ref"]); m != "" {
+				fail(w, 403, m)
+				return
+			}
 			u = &User{ID: t.Sub, Email: t.Email, Name: t.Name, Following: []string{}}
 			S.Users[t.Sub] = u
 			x().Born[u.ID] = now()
+			growBetaUsed(lb["ref"])
 		}
 		if t.Email == admin && t.Email_verified == "true" {
 			u.Admin, u.Verified = true, true
@@ -570,9 +588,14 @@ func main() {
 				fail(w, 400, "Finish creating your account first")
 				return
 			}
+			if m := growBetaCheck(b["ref"]); m != "" {
+				fail(w, 403, m)
+				return
+			}
 			u = &User{ID: f.LocalId, Email: f.Email, Name: n, DOB: b["dob"], Agreed: now(), Following: []string{}}
 			S.Users[u.ID] = u
 			x().Born[u.ID] = now()
+			growBetaUsed(b["ref"])
 		}
 		x().NoVer[u.ID] = !f.EmailVerified
 		if f.EmailVerified && f.Email == admin {
@@ -619,6 +642,38 @@ func main() {
 		}
 		resp.Body.Close()
 		js(w, map[string]string{"url": env("SUPABASE_URL") + "/storage/v1/object/public/media/" + name})
+	})
+
+	// Files in chats: PDF, Office, text, CSV, ZIP (25 MB). The type is checked by file signature, never by name alone.
+	http.HandleFunc("/api/fileupload", func(w http.ResponseWriter, r *http.Request) {
+		u := authUser(r)
+		if u == nil {
+			fail(w, 401, "Please log in")
+			return
+		}
+		ext := strings.ToLower(strings.TrimSpace(r.Header.Get("X-File-Ext")))
+		mime, known := fileTypes[ext]
+		if !known {
+			fail(w, 400, "That file type is not allowed. Use PDF, Word, Excel, PowerPoint, text, CSV or ZIP.")
+			return
+		}
+		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 25<<20))
+		if err != nil || len(b) == 0 {
+			fail(w, 400, "File is empty or too big (25 MB max)")
+			return
+		}
+		if !fileSigOK(ext, b) {
+			fail(w, 400, "That file does not look like a real ."+ext+" file")
+			return
+		}
+		name := uid() + "." + ext
+		resp, e := sb("POST", "/storage/v1/object/media/"+name, bytes.NewReader(b), mime)
+		if e != nil || resp.StatusCode > 299 {
+			fail(w, 500, "Upload failed")
+			return
+		}
+		resp.Body.Close()
+		js(w, map[string]any{"url": env("SUPABASE_URL") + "/storage/v1/object/public/media/" + name, "size": len(b)})
 	})
 
 	api("me", func(u *User, w http.ResponseWriter, r *http.Request) { js(w, u) })
@@ -759,12 +814,12 @@ func main() {
 	api("msg", func(u *User, w http.ResponseWriter, r *http.Request) {
 		b := in(r)
 		t := strings.TrimSpace(b["text"])
-		if S.Users[b["to"]] == nil || blk(u, S.Users[b["to"]]) || (t == "" && b["media"] == "") || rn(t) > 1000 || !okMedia(b["media"]) {
+		if S.Users[b["to"]] == nil || blk(u, S.Users[b["to"]]) || (t == "" && b["media"] == "") || rn(t) > 30000 || !okMedia(b["media"]) {
 			fail(w, 400, "Invalid message")
 			return
 		}
 		k := b["kind"]
-		if k != "image" && k != "video" && k != "audio" {
+		if k != "image" && k != "video" && k != "audio" && k != "file" {
 			k = ""
 		}
 		S.Msgs = append(S.Msgs, Msg{From: u.ID, To: b["to"], Text: t, Kind: k, Media: b["media"], TS: now()})
@@ -879,8 +934,8 @@ func main() {
 
 	api("adminrole", func(u *User, w http.ResponseWriter, r *http.Request) {
 		o := S.Users[in(r)["id"]]
-		if !u.Admin || o == nil || o.ID == u.ID || o.Email == admin {
-			fail(w, 403, "Not allowed")
+		if !u.Admin || o == nil || o.ID == u.ID || o.Email == admin || !ccOwner(u) {
+			fail(w, 403, "Only the Owner can change admin access")
 			return
 		}
 		o.Admin = !o.Admin
@@ -1154,7 +1209,7 @@ func main() {
 	api("gmsg", func(u *User, w http.ResponseWriter, r *http.Request) {
 		b := in(r)
 		g, t := fg(b["g"]), strings.TrimSpace(b["text"])
-		if g == nil || !has(g.Members, u.ID) || t == "" || rn(t) > 1000 {
+		if g == nil || !has(g.Members, u.ID) || t == "" || rn(t) > 30000 {
 			fail(w, 400, "Invalid message")
 			return
 		}
@@ -2341,7 +2396,7 @@ func extra2() {
 	api("foryou", func(u *User, w http.ResponseWriter, r *http.Request) {
 		vid := r.URL.Query().Get("k") == "video"
 		aff := map[string]int{}
-		for _, p := range S.Posts {
+		for _, p := range growRecent(6000) {
 			if has(p.Likes, u.ID) {
 				aff[p.User]++
 			}
@@ -2352,7 +2407,7 @@ func extra2() {
 		}
 		l := []sp{}
 		t := float64(now())
-		for _, p := range S.Posts {
+		for _, p := range growRecent(6000) {
 			if p.Comm != "" || (vid && p.Kind != "video") || hid(u, p.User) || S.X7.Flag[p.ID] {
 				continue
 			}
@@ -2949,10 +3004,10 @@ func extra4() {
 		b := in(r)
 		g, t := fg(b["g"]), strings.TrimSpace(b["text"])
 		k := b["kind"]
-		if k != "image" && k != "video" && k != "audio" {
+		if k != "image" && k != "video" && k != "audio" && k != "file" {
 			k = ""
 		}
-		if g == nil || !has(g.Members, u.ID) || (t == "" && b["media"] == "") || rn(t) > 1000 || !okMedia(b["media"]) {
+		if g == nil || !has(g.Members, u.ID) || (t == "" && b["media"] == "") || rn(t) > 30000 || !okMedia(b["media"]) {
 			fail(w, 400, "Invalid message")
 			return
 		}
@@ -2985,10 +3040,10 @@ func extra4() {
 		b := in(r)
 		t, o := strings.TrimSpace(b["text"]), S.Users[b["to"]]
 		k := b["kind"]
-		if k != "image" && k != "video" && k != "audio" {
+		if k != "image" && k != "video" && k != "audio" && k != "file" {
 			k = ""
 		}
-		if o == nil || blk(u, o) || (t == "" && b["media"] == "") || rn(t) > 1000 || !okMedia(b["media"]) {
+		if o == nil || blk(u, o) || (t == "" && b["media"] == "") || rn(t) > 30000 || !okMedia(b["media"]) {
 			fail(w, 400, "Invalid message")
 			return
 		}
@@ -3038,7 +3093,7 @@ func extra4() {
 				}
 			case "edit":
 				t := strings.TrimSpace(b["text"])
-				if m.From != u.ID || m.Media != "" || t == "" || rn(t) > 1000 {
+				if m.From != u.ID || m.Media != "" || t == "" || rn(t) > 30000 {
 					fail(w, 400, "Cannot edit this message")
 					return
 				}
@@ -3384,7 +3439,7 @@ func webPushTo(to, ev string) {
 		return
 	}
 	eps := S.X2.Push[to]
-	if len(eps) == 0 || now()-pushLast[to] < 15 {
+	if len(eps) == 0 || now()-pushLast[to] < 15 || growPushBlocked(to) {
 		return
 	}
 	pushLast[to] = now()
@@ -5575,6 +5630,9 @@ func ogTags(r *http.Request) string {
 }
 
 // servePage sends index.html (the whole app lives in that one file) with link-preview tags added for /u/, /tag/ and /p/ links
+var pageGz = map[string][]byte{}
+var pageMu sync.Mutex
+
 func servePage(w http.ResponseWriter, r *http.Request) {
 	b, err := os.ReadFile("index.html")
 	if err != nil {
@@ -5582,13 +5640,46 @@ func servePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s := string(b)
-	if og := ogTags(r); og != "" {
+	og := ogTags(r)
+	if og != "" {
 		if i := strings.Index(s, "</head>"); i >= 0 {
 			s = s[:i] + og + s[i:]
 		}
 	}
+	sum := sha256.Sum256([]byte(s))
+	tag := "\"" + hex.EncodeToString(sum[:8]) + "\""
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("ETag", tag)
+	w.Header().Add("Vary", "Accept-Encoding")
+	if strings.Contains(r.Header.Get("If-None-Match"), tag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		pageMu.Lock()
+		z, ok := pageGz[tag]
+		if !ok {
+			lvl := gzip.DefaultCompression
+			if og != "" {
+				lvl = gzip.BestSpeed
+			}
+			var buf bytes.Buffer
+			zw, _ := gzip.NewWriterLevel(&buf, lvl)
+			zw.Write([]byte(s))
+			zw.Close()
+			z = buf.Bytes()
+			if len(pageGz) > 40 {
+				pageGz = map[string][]byte{}
+			}
+			pageGz[tag] = z
+		}
+		pageMu.Unlock()
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(len(z)))
+		w.Write(z)
+		return
+	}
 	w.Write([]byte(s))
 }
 
@@ -6944,18 +7035,9 @@ func extra10() {
 		}
 		e.RefBy[u.ID] = inv
 		e.RefN[inv]++
-		gi, gu := gpf(inv), gpf(u.ID)
-		gi.Coins += 50
-		gu.Coins += 50
-		ledger(inv, 50, "invite", "A friend joined with your invite link")
-		ledger(u.ID, 50, "invite", "Joined with an invite link")
-		gi.XP += 20
-		gu.XP += 20
-		if e.RefN[inv] >= 3 {
-			badge(gi, "recruiter")
-		}
+		x14().RefPend[u.ID] = now()
 		save()
-		js(w, map[string]int{"Coins": 50})
+		js(w, map[string]int{"Coins": 0})
 	})
 
 	// ----- interests -----
@@ -8261,6 +8343,7 @@ type GRoomPlayer struct {
 	Lane     int
 	Finished bool
 	Updated  int64
+	D        string // small per-player game state (e.g. position) shared with the room, max 400 bytes
 }
 type GRoom struct {
 	ID, Code, Game, Host, Status string
@@ -8307,10 +8390,10 @@ func x10() *Ext10 {
 }
 
 func liveGameOK(g string) bool {
-	return g == "streetracer" || g == "skyparkour" || g == "lostisland" || g == "neonrunner"
+	return g == "streetracer" || g == "skyparkour" || g == "lostisland" || g == "neonrunner" || g == "granny"
 }
 func roomPlayerView(p *GRoomPlayer) map[string]any {
-	return map[string]any{"U": uv(p.User), "Ready": p.Ready, "Score": p.Score, "Progress": p.Progress, "Lane": p.Lane, "Finished": p.Finished}
+	return map[string]any{"U": uv(p.User), "Ready": p.Ready, "Score": p.Score, "Progress": p.Progress, "Lane": p.Lane, "Finished": p.Finished, "D": p.D}
 }
 func roomView(g *GRoom) map[string]any {
 	ps := []map[string]any{}
@@ -8466,6 +8549,9 @@ func extra14() {
 			lane = 1
 		}
 		p.Score, p.Progress, p.Lane, p.Updated = score, progress, lane, now()
+		if d := b["d"]; len(d) <= 400 {
+			p.D = strings.ToValidUTF8(d, "")
+		}
 		if b["finished"] == "true" {
 			p.Finished = true
 			p.Progress = 100
@@ -9452,5 +9538,2857 @@ func extraLostIsland() {
 			save()
 		}
 		js(w, map[string]bool{"ok": true})
+	})
+}
+
+// Allowed chat file types (extension -> content type).
+var fileTypes = map[string]string{
+	"pdf": "application/pdf", "doc": "application/msword",
+	"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	"xls":  "application/vnd.ms-excel",
+	"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	"ppt":  "application/vnd.ms-powerpoint",
+	"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	"txt":  "text/plain", "csv": "text/csv", "rtf": "application/rtf", "zip": "application/zip",
+	"odt": "application/vnd.oasis.opendocument.text", "ods": "application/vnd.oasis.opendocument.spreadsheet",
+	"odp": "application/vnd.oasis.opendocument.presentation",
+}
+
+// fileSigOK checks the real file signature so a script or web page cannot be uploaded as a "document".
+func fileSigOK(ext string, b []byte) bool {
+	has := func(p string) bool { return bytes.HasPrefix(b, []byte(p)) }
+	switch ext {
+	case "pdf":
+		n := len(b)
+		if n > 1024 {
+			n = 1024
+		}
+		return bytes.Contains(b[:n], []byte("%PDF-"))
+	case "docx", "xlsx", "pptx", "zip", "odt", "ods", "odp":
+		return has("PK\x03\x04")
+	case "doc", "xls", "ppt":
+		return has("\xD0\xCF\x11\xE0")
+	case "rtf":
+		return has("{\\rtf")
+	case "txt", "csv":
+		n := len(b)
+		if n > 4096 {
+			n = 4096
+		}
+		if bytes.IndexByte(b[:n], 0) >= 0 {
+			return false
+		}
+		h := strings.ToLower(string(b[:n]))
+		for _, bad := range []string{"<script", "<html", "<svg", "<iframe", "<!doctype"} {
+			if strings.Contains(h, bad) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// ---------- Ads manager and extended admin panel ----------
+type AdvCampaign struct {
+	ID, Name, Advertiser, Headline, Text, Media, Kind, URL, CTA, Status, Note string
+	Start, End, Created, Updated                                              int64
+	Budget, CPM, Spend                                                        float64
+	Countries, Hist                                                           []string
+	Reason                                                                    string
+	Approved                                                                  bool
+	AgeMin, AgeMax, FreqCap, Imps, Clicks                                     int
+	Reach                                                                     map[string]bool
+	Daily                                                                     map[string][2]int
+	UD                                                                        map[string]int
+}
+type Ext13 struct {
+	Ads   map[string]*AdvCampaign `json:"adCampaigns"`
+	Off   bool                    `json:"adsOff"`
+	Every int                     `json:"adsEvery"`
+}
+
+func x13() *Ext13 {
+	if S.X13.Ads == nil {
+		S.X13.Ads = map[string]*AdvCampaign{}
+	}
+	if S.X13.Every < 3 {
+		S.X13.Every = 8
+	}
+	return &S.X13
+}
+func advDay(ts int64) string { return time.Unix(ts, 0).UTC().Format("2006-01-02") }
+func advLive(a *AdvCampaign, t int64) bool {
+	if a.Status != "active" {
+		return false
+	}
+	if a.Start > 0 && t < a.Start {
+		return false
+	}
+	if a.End > 0 && t > a.End {
+		return false
+	}
+	if a.Budget > 0 && a.Spend >= a.Budget {
+		return false
+	}
+	return true
+}
+func advState(a *AdvCampaign, t int64) string {
+	if a.Status == "active" {
+		if (a.Budget > 0 && a.Spend >= a.Budget) || (a.End > 0 && t > a.End) {
+			return "completed"
+		}
+		if a.Start > 0 && t < a.Start {
+			return "scheduled"
+		}
+	}
+	return a.Status
+}
+func advAge(dob string) int {
+	d, err := time.Parse("2006-01-02", strings.TrimSpace(dob))
+	if err != nil {
+		return -1
+	}
+	n := time.Now().UTC()
+	y := n.Year() - d.Year()
+	if n.YearDay() < d.YearDay() {
+		y--
+	}
+	return y
+}
+func advTarget(a *AdvCampaign, u *User) bool {
+	g := advAge(u.DOB)
+	if g >= 0 && g < 18 {
+		return false
+	}
+	if len(a.Countries) > 0 && u.Country != "" && !has(a.Countries, strings.ToUpper(u.Country)) {
+		return false
+	}
+	if g >= 0 {
+		if a.AgeMin > 0 && g < a.AgeMin {
+			return false
+		}
+		if a.AgeMax > 0 && g > a.AgeMax {
+			return false
+		}
+	}
+	return true
+}
+func advSeries(a *AdvCampaign, days int) []map[string]any {
+	out := []map[string]any{}
+	for i := days - 1; i >= 0; i-- {
+		d := advDay(now() - int64(i)*86400)
+		v := a.Daily[d]
+		out = append(out, map[string]any{"D": d, "I": v[0], "C": v[1]})
+	}
+	return out
+}
+func advView(a *AdvCampaign) map[string]any {
+	ctr := 0.0
+	if a.Imps > 0 {
+		ctr = float64(a.Clicks) * 100 / float64(a.Imps)
+	}
+	return map[string]any{"ID": a.ID, "Name": a.Name, "Advertiser": a.Advertiser, "Headline": a.Headline, "Text": a.Text, "Media": a.Media, "Kind": a.Kind, "URL": a.URL, "CTA": a.CTA, "Status": a.Status, "State": advState(a, now()), "Note": a.Note,
+		"Start": a.Start, "End": a.End, "Created": a.Created, "Updated": a.Updated, "Budget": a.Budget, "CPM": a.CPM, "Spend": a.Spend, "Countries": a.Countries,
+		"AgeMin": a.AgeMin, "AgeMax": a.AgeMax, "FreqCap": a.FreqCap, "Imps": a.Imps, "Clicks": a.Clicks, "CTR": ctr, "Reach": len(a.Reach), "Series": advSeries(a, 14), "Reason": a.Reason, "Hist": a.Hist, "Approved": a.Approved}
+}
+func advHist(a *AdvCampaign, u *User, ev string) {
+	a.Hist = append(a.Hist, time.Now().UTC().Format("2006-01-02 15:04")+" @"+u.Username+": "+ev)
+	if len(a.Hist) > 40 {
+		a.Hist = a.Hist[len(a.Hist)-40:]
+	}
+}
+func advAdmin(u *User, w http.ResponseWriter) bool {
+	if !u.Admin {
+		fail(w, 403, "Admins only")
+		return false
+	}
+	return true
+}
+func advNum(s string, def, lo, hi float64) float64 {
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return def
+	}
+	if f < lo {
+		return lo
+	}
+	if f > hi {
+		return hi
+	}
+	return f
+}
+func advClip(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if rn(s) > n {
+		s = string([]rune(s)[:n])
+	}
+	return s
+}
+func advDate(s string, endOfDay bool) int64 {
+	d, err := time.Parse("2006-01-02", strings.TrimSpace(s))
+	if err != nil {
+		return 0
+	}
+	t := d.Unix()
+	if endOfDay {
+		t += 86399
+	}
+	return t
+}
+func advBump(a *AdvCampaign, u *User, imp bool) {
+	day := advDay(now())
+	if a.Daily == nil {
+		a.Daily = map[string][2]int{}
+	}
+	v := a.Daily[day]
+	if imp {
+		v[0]++
+		a.Imps++
+		a.Spend += a.CPM / 1000
+		if a.Reach == nil {
+			a.Reach = map[string]bool{}
+		}
+		if len(a.Reach) < 20000 {
+			a.Reach[u.ID] = true
+		}
+	} else {
+		v[1]++
+		a.Clicks++
+	}
+	a.Daily[day] = v
+	if len(a.Daily) > 400 {
+		for k := range a.Daily {
+			if k < advDay(now()-370*86400) {
+				delete(a.Daily, k)
+			}
+		}
+	}
+}
+func init() { extraAds() }
+func extraAds() {
+	// served to every signed-in user: the ads that may be shown now
+	api("adfeed", func(u *User, w http.ResponseWriter, r *http.Request) {
+		e := x13()
+		out := []map[string]any{}
+		if !e.Off {
+			t := now()
+			day := advDay(t)
+			c := []*AdvCampaign{}
+			for _, a := range e.Ads {
+				if !advLive(a, t) || !advTarget(a, u) {
+					continue
+				}
+				if a.FreqCap > 0 && a.UD[u.ID+"|"+day] >= a.FreqCap {
+					continue
+				}
+				c = append(c, a)
+			}
+			sort.Slice(c, func(i, j int) bool {
+				if c[i].Imps != c[j].Imps {
+					return c[i].Imps < c[j].Imps
+				}
+				return c[i].ID < c[j].ID
+			})
+			for _, a := range c {
+				if len(out) >= 4 {
+					break
+				}
+				out = append(out, map[string]any{"ID": a.ID, "Advertiser": a.Advertiser, "Headline": a.Headline, "Text": a.Text, "Media": a.Media, "Kind": a.Kind, "CTA": a.CTA, "URL": a.URL})
+			}
+		}
+		js(w, map[string]any{"Every": e.Every, "Ads": out})
+	})
+	api("adimp", func(u *User, w http.ResponseWriter, r *http.Request) {
+		a := x13().Ads[in(r)["id"]]
+		if a == nil || x13().Off || !advLive(a, now()) {
+			js(w, map[string]bool{"ok": true})
+			return
+		}
+		if a.UD == nil {
+			a.UD = map[string]int{}
+		}
+		day := advDay(now())
+		k := u.ID + "|" + day
+		if a.UD[k] >= 20 {
+			js(w, map[string]bool{"ok": true})
+			return
+		}
+		if len(a.UD) > 5000 {
+			for kk := range a.UD {
+				if !strings.HasSuffix(kk, "|"+day) {
+					delete(a.UD, kk)
+				}
+			}
+		}
+		a.UD[k]++
+		advBump(a, u, true)
+		save()
+		js(w, map[string]bool{"ok": true})
+	})
+	api("adclick", func(u *User, w http.ResponseWriter, r *http.Request) {
+		a := x13().Ads[in(r)["id"]]
+		if a == nil {
+			fail(w, 404, "Ad not found")
+			return
+		}
+		advBump(a, u, false)
+		save()
+		js(w, map[string]any{"URL": a.URL})
+	})
+	// ----- admin only -----
+	api("adslist", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "ads.view") {
+			return
+		}
+		e := x13()
+		l := []*AdvCampaign{}
+		for _, a := range e.Ads {
+			l = append(l, a)
+		}
+		sort.Slice(l, func(i, j int) bool { return l[i].Created > l[j].Created })
+		out := []map[string]any{}
+		for _, a := range l {
+			out = append(out, advView(a))
+		}
+		js(w, map[string]any{"Ads": out, "Off": e.Off, "Every": e.Every})
+	})
+	api("adsave", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "ads.manage") {
+			return
+		}
+		b := in(r)
+		name := advClip(b["name"], 80)
+		if name == "" {
+			fail(w, 400, "Give the campaign a name")
+			return
+		}
+		link := strings.TrimSpace(b["url"])
+		ll := strings.ToLower(link)
+		if link != "" && !strings.HasPrefix(ll, "https://") && !strings.HasPrefix(ll, "http://") {
+			fail(w, 400, "The link must start with https://")
+			return
+		}
+		if rn(link) > 500 {
+			fail(w, 400, "The link is too long")
+			return
+		}
+		media := strings.TrimSpace(b["media"])
+		if media != "" && !strings.HasPrefix(media, "/") && !strings.HasPrefix(strings.ToLower(media), "https://") && !strings.HasPrefix(strings.ToLower(media), "http://") {
+			fail(w, 400, "Invalid media")
+			return
+		}
+		if rn(media) > 600 {
+			fail(w, 400, "Invalid media")
+			return
+		}
+		if strings.TrimSpace(b["headline"]) == "" && strings.TrimSpace(b["text"]) == "" && media == "" {
+			fail(w, 400, "Add a headline, some text or an image")
+			return
+		}
+		e := x13()
+		var a *AdvCampaign
+		if id := b["id"]; id != "" {
+			a = e.Ads[id]
+			if a == nil {
+				fail(w, 404, "Ad not found")
+				return
+			}
+		} else {
+			a = &AdvCampaign{ID: uid(), Created: now(), Reach: map[string]bool{}, Daily: map[string][2]int{}, UD: map[string]int{}}
+			e.Ads[a.ID] = a
+		}
+		a.Name = name
+		a.Advertiser = advClip(b["advertiser"], 60)
+		if a.Advertiser == "" {
+			a.Advertiser = "Amlink"
+		}
+		a.Headline = advClip(b["headline"], 90)
+		a.Text = advClip(b["text"], 500)
+		a.Media = media
+		a.Kind = "image"
+		if b["kind"] == "video" {
+			a.Kind = "video"
+		}
+		a.URL = link
+		a.CTA = advClip(b["cta"], 24)
+		if a.CTA == "" {
+			a.CTA = "Learn more"
+		}
+		a.Note = advClip(b["note"], 300)
+		st := b["status"]
+		if st != "active" && st != "paused" && st != "draft" {
+			st = "draft"
+		}
+		rev := ccCan(u, "ads.review")
+		if st == "active" && !rev {
+			st = "pending"
+		}
+		if a.Status == "active" && !rev && st != "pending" {
+			a.Approved = false
+		}
+		if st == "active" && rev {
+			a.Approved = true
+			a.Reason = ""
+		}
+		if !rev {
+			a.Approved = false
+		}
+		a.Status = st
+		advHist(a, u, "saved as "+st)
+		a.Start = advDate(b["start"], false)
+		a.End = advDate(b["end"], true)
+		if b["end"] == "" || a.End == 0 {
+			a.End = 0
+		}
+		a.Budget = advNum(b["budget"], 0, 0, 1000000)
+		a.CPM = advNum(b["cpm"], 2, 0.1, 1000)
+		a.AgeMin = int(advNum(b["agemin"], 0, 0, 120))
+		a.AgeMax = int(advNum(b["agemax"], 0, 0, 120))
+		a.FreqCap = int(advNum(b["freq"], 3, 0, 50))
+		a.Countries = []string{}
+		for _, c := range strings.FieldsFunc(strings.ToUpper(b["countries"]), func(r rune) bool { return r == ',' || r == ' ' || r == ';' }) {
+			if len(c) == 2 && !has(a.Countries, c) {
+				a.Countries = append(a.Countries, c)
+			}
+		}
+		a.Updated = now()
+		ccLog(u, "saved ad \""+a.Name+"\" ("+a.Status+")")
+		save()
+		js(w, advView(a))
+	})
+	api("adstatus", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "ads.view") {
+			return
+		}
+		b := in(r)
+		a := x13().Ads[b["id"]]
+		st := b["status"]
+		if a == nil || (st != "active" && st != "paused" && st != "draft") {
+			fail(w, 400, "Not allowed")
+			return
+		}
+		allowed := false
+		switch st {
+		case "paused":
+			allowed = ccCan(u, "ads.pause") || ccCan(u, "ads.manage")
+		case "active":
+			allowed = ccCan(u, "ads.review") || (a.Status == "paused" && a.Approved && ccCan(u, "ads.manage"))
+		default:
+			allowed = ccCan(u, "ads.manage")
+		}
+		if !allowed {
+			fail(w, 403, "Access denied. Ads must be approved by a reviewer before they go live.")
+			return
+		}
+		if st == "active" && ccCan(u, "ads.review") {
+			a.Approved = true
+			a.Reason = ""
+		}
+		a.Status = st
+		advHist(a, u, "set to "+st)
+		a.Updated = now()
+		ccLog(u, "set ad \""+a.Name+"\" to "+st)
+		save()
+		js(w, advView(a))
+	})
+	api("addel", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "ads.manage") {
+			return
+		}
+		a := x13().Ads[in(r)["id"]]
+		if a == nil {
+			fail(w, 404, "Ad not found")
+			return
+		}
+		ccLog(u, "deleted ad \""+a.Name+"\"")
+		delete(x13().Ads, a.ID)
+		save()
+		js(w, map[string]bool{"ok": true})
+	})
+	api("adreview", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "ads.review") {
+			return
+		}
+		b := in(r)
+		a := x13().Ads[b["id"]]
+		if a == nil {
+			fail(w, 404, "Ad not found")
+			return
+		}
+		reason := advClip(b["reason"], 300)
+		if b["ok"] == "1" {
+			a.Status, a.Approved, a.Reason = "active", true, ""
+			advHist(a, u, "approved")
+			ccAudit(u, "approved ad", a.Name, reason)
+		} else {
+			if rn(reason) < 3 {
+				fail(w, 400, "Please explain why the ad is rejected")
+				return
+			}
+			a.Status, a.Approved, a.Reason = "rejected", false, reason
+			advHist(a, u, "rejected: "+reason)
+			ccAudit(u, "rejected ad", a.Name, reason)
+		}
+		a.Updated = now()
+		save()
+		js(w, advView(a))
+	})
+	api("adsettings", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "ads.manage") {
+			return
+		}
+		b := in(r)
+		e := x13()
+		e.Off = b["off"] == "1"
+		e.Every = int(advNum(b["every"], 8, 3, 30))
+		ccLog(u, "updated ad settings")
+		save()
+		js(w, map[string]any{"Off": e.Off, "Every": e.Every})
+	})
+	api("adminstats", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "analytics.view") {
+			return
+		}
+		const days = 14
+		t := now()
+		t0 := t - t%86400 - int64(days-1)*86400
+		labels := make([]string, days)
+		posts := make([]int, days)
+		signups := make([]int, days)
+		imps := make([]int, days)
+		clicks := make([]int, days)
+		for i := 0; i < days; i++ {
+			labels[i] = advDay(t0 + int64(i)*86400)
+		}
+		idx := func(ts int64) int {
+			if ts < t0 {
+				return -1
+			}
+			i := int((ts - t0) / 86400)
+			if i >= days {
+				return -1
+			}
+			return i
+		}
+		reels := 0
+		for _, p := range S.Posts {
+			if p.Kind == "video" {
+				reels++
+			}
+			if i := idx(p.TS); i >= 0 {
+				posts[i]++
+			}
+		}
+		on, d1, d7, bn, vr := 0, 0, 0, 0, 0
+		countries := map[string]int{}
+		for _, o := range S.Users {
+			if i := idx(o.Agreed); i >= 0 {
+				signups[i]++
+			}
+			if now()-o.Seen < 120 && !o.Hide {
+				on++
+			}
+			if now()-o.Seen < 86400 {
+				d1++
+			}
+			if now()-o.Seen < 7*86400 {
+				d7++
+			}
+			if o.Banned {
+				bn++
+			}
+			if o.Verified {
+				vr++
+			}
+			if o.Country != "" {
+				countries[o.Country]++
+			}
+		}
+		live, spend, ti, tc := 0, 0.0, 0, 0
+		for _, a := range x13().Ads {
+			if advLive(a, t) {
+				live++
+			}
+			spend += a.Spend
+			ti += a.Imps
+			tc += a.Clicks
+			for i := 0; i < days; i++ {
+				v := a.Daily[labels[i]]
+				imps[i] += v[0]
+				clicks[i] += v[1]
+			}
+		}
+		type cc struct {
+			C string
+			N int
+		}
+		cl := []cc{}
+		for k, v := range countries {
+			cl = append(cl, cc{k, v})
+		}
+		sort.Slice(cl, func(i, j int) bool {
+			if cl[i].N != cl[j].N {
+				return cl[i].N > cl[j].N
+			}
+			return cl[i].C < cl[j].C
+		})
+		if len(cl) > 8 {
+			cl = cl[:8]
+		}
+		js(w, map[string]any{"Labels": labels, "Posts14": posts, "Signups14": signups, "Imps14": imps, "Clicks14": clicks,
+			"Users": len(S.Users), "Posts": len(S.Posts), "Reels": reels, "Msgs": len(S.Msgs), "Online": on, "Active1": d1, "Active7": d7, "Banned": bn, "Verified": vr,
+			"Reports": len(S.Reports), "LiveAds": live, "AdSpend": spend, "AdImps": ti, "AdClicks": tc, "Countries": cl})
+	})
+}
+
+// ---------- Growth plan: metrics, genuine referrals, creators, feedback, business pages, events, daily spark, launch plan, beta ----------
+type GrowProf struct {
+	State, City, School, Goal string
+	Done                      bool
+	TS                        int64
+}
+type CrApp struct {
+	User, Niche, Links, About, Status, Note string
+	TS, Reviewed                            int64
+}
+type FbItem struct {
+	ID, User, Cat, Text, Status, Reply string
+	TS                                 int64
+}
+type BizPage struct {
+	Owner, Name, Cat, About, Phone, Site, City, State, Hours, Logo string
+	Created, Updated                                                int64
+}
+type EventItem struct {
+	ID, Owner, Title, About, Place, Cat, Cover, Link, State string
+	Start, End, Created                                    int64
+	Online                                                 bool
+	Going, Maybe                                           []string
+}
+type PushPref struct {
+	QOn                        bool
+	QStart, QEnd, TZ, Cap      int
+}
+type Ext14 struct {
+	PushPref  map[string]*PushPref      `json:"gPushPref"`
+	Act       map[string]map[string]int `json:"gAct"`
+	Sess      map[string]int            `json:"gSess"`
+	Errs      map[string]int            `json:"gErrs"`
+	ErrLog    []string                  `json:"gErrLog"`
+	Prof      map[string]*GrowProf      `json:"gProf"`
+	RefPend   map[string]int64          `json:"gRefPend"`
+	RefOK     map[string]bool           `json:"gRefOK"`
+	CrApps    map[string]*CrApp         `json:"gCrApps"`
+	Creators  map[string]int64          `json:"gCreators"`
+	Fb        []*FbItem                 `json:"gFb"`
+	Biz       map[string]*BizPage       `json:"gBiz"`
+	Ev        map[string]*EventItem     `json:"gEv"`
+	Prompts   map[string]string         `json:"gPrompts"`
+	Plan      map[string]bool           `json:"gPlan"`
+	PlanQ     map[string]string         `json:"gPlanQ"`
+	PlanStart int64                     `json:"gPlanStart"`
+	Market    string                    `json:"gMarket"`
+	Beta      bool                      `json:"gBeta"`
+	BetaCap   int                       `json:"gBetaCap"`
+	BetaCodes map[string]int            `json:"gBetaCodes"`
+}
+
+func x14() *Ext14 {
+	e := &S.X14
+	if e.Act == nil {
+		e.Act = map[string]map[string]int{}
+	}
+	if e.Sess == nil {
+		e.Sess = map[string]int{}
+	}
+	if e.Errs == nil {
+		e.Errs = map[string]int{}
+	}
+	if e.Prof == nil {
+		e.Prof = map[string]*GrowProf{}
+	}
+	if e.RefPend == nil {
+		e.RefPend = map[string]int64{}
+	}
+	if e.RefOK == nil {
+		e.RefOK = map[string]bool{}
+	}
+	if e.CrApps == nil {
+		e.CrApps = map[string]*CrApp{}
+	}
+	if e.Creators == nil {
+		e.Creators = map[string]int64{}
+	}
+	if e.Biz == nil {
+		e.Biz = map[string]*BizPage{}
+	}
+	if e.Ev == nil {
+		e.Ev = map[string]*EventItem{}
+	}
+	if e.Prompts == nil {
+		e.Prompts = map[string]string{}
+	}
+	if e.Plan == nil {
+		e.Plan = map[string]bool{}
+	}
+	if e.PlanQ == nil {
+		e.PlanQ = map[string]string{}
+	}
+	if e.BetaCodes == nil {
+		e.BetaCodes = map[string]int{}
+	}
+	if e.PushPref == nil {
+		e.PushPref = map[string]*PushPref{}
+	}
+	return e
+}
+
+// growRecent returns the newest n posts (posts are stored oldest to newest).
+func growRecent(n int) []*Post {
+	if len(S.Posts) <= n {
+		return S.Posts
+	}
+	return S.Posts[len(S.Posts)-n:]
+}
+
+var growPushCnt = map[string]int{}
+var growPushDay string
+
+// growPushBlocked decides whether a push notification may be sent right now (daily limit and quiet hours).
+func growPushBlocked(to string) bool {
+	e := x14()
+	day := advDay(now())
+	if growPushDay != day {
+		growPushCnt = map[string]int{}
+		growPushDay = day
+	}
+	pr := e.PushPref[to]
+	limit := 20
+	if pr != nil && pr.Cap >= 1 && pr.Cap <= 50 {
+		limit = pr.Cap
+	}
+	if growPushCnt[to] >= limit {
+		return true
+	}
+	if pr != nil && pr.QOn {
+		m := int((now()+int64(pr.TZ)*60)%86400) / 60
+		if pr.QStart <= pr.QEnd {
+			if m >= pr.QStart && m < pr.QEnd {
+				return true
+			}
+		} else if m >= pr.QStart || m < pr.QEnd {
+			return true
+		}
+	}
+	growPushCnt[to]++
+	return false
+}
+func growHM(s string, def int) int {
+	var h, m int
+	if _, err := fmt.Sscanf(strings.TrimSpace(s), "%d:%d", &h, &m); err != nil || h < 0 || h > 23 || m < 0 || m > 59 {
+		return def
+	}
+	return h*60 + m
+}
+
+var growPulse = map[string]int64{}
+var growErrRate = map[string]int{}
+var bizCats = []string{"Food & drink", "Fashion & beauty", "Tech & gadgets", "Education & tutoring", "Entertainment & events", "Services", "Health & fitness", "Creative & media", "Retail & shops", "Other"}
+var eventCats = []string{"Campus", "Music", "Gaming", "Business", "Creative", "Sports", "Community", "Online", "Other"}
+var sparkDefaults = []string{
+	"Show us the view from where you are right now.", "Share a song you cannot stop playing this week.", "What is a small win you had today?", "Post a photo of something made in your city.",
+	"Teach us one thing you learned recently in 30 seconds.", "Introduce yourself in one sentence and one photo.", "What is the best food where you live?", "Share your study or work setup.",
+	"Post something that made you laugh this week.", "Who is a creator people should know about? Tell us why.", "Show a talent you have that nobody expects.", "Share a throwback that still makes you smile.",
+	"What is one local business you love?", "Show your outfit of the day.", "Post your favourite game moment.", "Share a goal you are working on this month.",
+	"Describe your campus or neighbourhood in three words and a photo.", "What are you grateful for today?", "Share a skill you want to learn next.", "Post the best advice you ever received.",
+	"Show us your workspace or your hobby corner.", "Share a playlist idea for a road trip.", "Tell us about a place everyone should visit in your country.", "Share a quick recipe from home.",
+	"Post a sunrise or sunset near you.", "What is the best thing you read, watched or played lately?", "Show us your pet or your favourite animal.", "Share a dance, a sound or a beat you made.",
+	"Post something you built or created this week.", "Say something kind to a stranger on Amlink.",
+}
+
+func growClip(s string, n int) string { return advClip(s, n) }
+
+func growRefCheck(id string) {
+	e := x14()
+	x := x6()
+	if _, pend := e.RefPend[id]; !pend || e.RefOK[id] {
+		return
+	}
+	inv := x.RefBy[id]
+	if inv == "" || S.Users[inv] == nil || S.Users[id] == nil {
+		return
+	}
+	days := 0
+	for _, m := range e.Act {
+		if m[id] > 0 {
+			days++
+		}
+	}
+	if days < 2 {
+		return
+	}
+	posted := false
+	for i := len(S.Posts) - 1; i >= 0; i-- {
+		if S.Posts[i].User == id {
+			posted = true
+			break
+		}
+	}
+	if !posted {
+		return
+	}
+	e.RefOK[id] = true
+	delete(e.RefPend, id)
+	gi, gu := gpf(inv), gpf(id)
+	gi.Coins += 50
+	gu.Coins += 50
+	ledger(inv, 50, "invite", "Your invited friend became an active member")
+	ledger(id, 50, "invite", "Welcome bonus for joining with an invite")
+	gi.XP += 20
+	gu.XP += 20
+	n := 0
+	for k := range e.RefOK {
+		if x.RefBy[k] == inv {
+			n++
+		}
+	}
+	if n >= 3 {
+		badge(gi, "recruiter")
+	}
+	save()
+}
+
+// growBetaCheck returns an error message when a brand-new account may not be created yet ("" means allowed).
+func growBetaCheck(ref string) string {
+	e := x14()
+	if !e.Beta {
+		return ""
+	}
+	if e.BetaCap > 0 && len(S.Users) >= e.BetaCap {
+		return "Amlink's beta is full right now. Please try again soon."
+	}
+	ref = strings.ToLower(strings.TrimSpace(ref))
+	if ref != "" {
+		if _, ok := x6().CodeU[ref]; ok {
+			return ""
+		}
+		if n, ok := e.BetaCodes[ref]; ok && n < 50 {
+			return ""
+		}
+	}
+	return "Amlink is in a private beta. Ask a friend who is on Amlink for their invite link."
+}
+func growBetaUsed(ref string) {
+	ref = strings.ToLower(strings.TrimSpace(ref))
+	e := x14()
+	if _, ok := e.BetaCodes[ref]; ok {
+		e.BetaCodes[ref]++
+	}
+}
+
+func growUserList(ids []string, max int) []map[string]any {
+	out := []map[string]any{}
+	for _, id := range ids {
+		if len(out) >= max {
+			break
+		}
+		if S.Users[id] != nil && !S.Users[id].Banned {
+			out = append(out, uv(id))
+		}
+	}
+	return out
+}
+func growSparkText(day string) string {
+	e := x14()
+	if t := e.Prompts[day]; t != "" {
+		return t
+	}
+	d, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		return sparkDefaults[0]
+	}
+	return sparkDefaults[int(d.Unix()/86400)%len(sparkDefaults)]
+}
+func growEventView(ev *EventItem, me string) map[string]any {
+	st := ""
+	if has(ev.Going, me) {
+		st = "going"
+	} else if has(ev.Maybe, me) {
+		st = "maybe"
+	}
+	return map[string]any{"ID": ev.ID, "Title": ev.Title, "About": ev.About, "Place": ev.Place, "Cat": ev.Cat, "Cover": ev.Cover, "Link": ev.Link, "State": ev.State, "Start": ev.Start, "End": ev.End, "Online": ev.Online,
+		"Going": len(ev.Going), "Maybe": len(ev.Maybe), "Me": st, "Owner": uv(ev.Owner), "Mine": ev.Owner == me}
+}
+func growBizView(b *BizPage) map[string]any {
+	return map[string]any{"Owner": uv(b.Owner), "ID": b.Owner, "Name": b.Name, "Cat": b.Cat, "About": b.About, "Phone": b.Phone, "Site": b.Site, "City": b.City, "State": b.State, "Hours": b.Hours, "Logo": b.Logo, "Updated": b.Updated}
+}
+func growHTTPS(s string) bool {
+	l := strings.ToLower(strings.TrimSpace(s))
+	return strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "http://")
+}
+func growMedia(s string) bool {
+	s = strings.TrimSpace(s)
+	l := strings.ToLower(s)
+	return s == "" || strings.HasPrefix(s, "/") || strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "http://")
+}
+
+func init() { extraGrowth() }
+func extraGrowth() {
+	okv := map[string]bool{"ok": true}
+	// ----- activity heartbeat (powers DAU, WAU, retention and session length) -----
+	api("pulse", func(u *User, w http.ResponseWriter, r *http.Request) {
+		e := x14()
+		t := now()
+		day := advDay(t)
+		m := e.Act[day]
+		if m == nil {
+			m = map[string]int{}
+			e.Act[day] = m
+			cut := advDay(t - 45*86400)
+			for k := range e.Act {
+				if k < cut {
+					delete(e.Act, k)
+				}
+			}
+			for k := range e.Sess {
+				if k < cut {
+					delete(e.Sess, k)
+				}
+			}
+			for k := range e.Errs {
+				if k < cut {
+					delete(e.Errs, k)
+				}
+			}
+		}
+		if in(r)["s"] == "1" {
+			e.Sess[day]++
+		}
+		if t-growPulse[u.ID] >= 45 {
+			growPulse[u.ID] = t
+			m[u.ID] += 60
+		} else if m[u.ID] == 0 {
+			m[u.ID] = 1
+		}
+		growRefCheck(u.ID)
+		js(w, okv)
+	})
+	api("errlog", func(u *User, w http.ResponseWriter, r *http.Request) {
+		b := in(r)
+		day := advDay(now())
+		k := u.ID + day
+		if growErrRate[k] >= 5 {
+			js(w, okv)
+			return
+		}
+		if len(growErrRate) > 5000 {
+			growErrRate = map[string]int{}
+		}
+		growErrRate[k]++
+		e := x14()
+		e.Errs[day]++
+		e.ErrLog = append(e.ErrLog, time.Now().UTC().Format("2006-01-02 15:04")+" "+growClip(b["page"], 30)+": "+growClip(b["msg"], 200))
+		if len(e.ErrLog) > 60 {
+			e.ErrLog = e.ErrLog[len(e.ErrLog)-60:]
+		}
+		js(w, okv)
+	})
+	api("growthstats", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "analytics.view") {
+			return
+		}
+		e := x14()
+		t := now()
+		const days = 14
+		t0 := t - t%86400 - int64(days-1)*86400
+		labels := []string{}
+		dau := []int{}
+		regs := []int{}
+		regMap := map[string]int{}
+		for _, b := range x().Born {
+			regMap[advDay(b)]++
+		}
+		for i := 0; i < days; i++ {
+			d := advDay(t0 + int64(i)*86400)
+			labels = append(labels, d)
+			dau = append(dau, len(e.Act[d]))
+			regs = append(regs, regMap[d])
+		}
+		uniq := func(n int) int {
+			set := map[string]bool{}
+			for i := 0; i < n; i++ {
+				for id := range e.Act[advDay(t-int64(i)*86400)] {
+					set[id] = true
+				}
+			}
+			return len(set)
+		}
+		since := ""
+		for d := range e.Act {
+			if since == "" || d < since {
+				since = d
+			}
+		}
+		ret := func(n int) map[string]any {
+			elig, back := 0, 0
+			for id, b := range x().Born {
+				if S.Users[id] == nil || since == "" || advDay(b) < since {
+					continue
+				}
+				td := advDay(b + int64(n)*86400)
+				if td >= advDay(t) {
+					continue
+				}
+				elig++
+				if e.Act[td][id] > 0 {
+					back++
+				}
+			}
+			pct := 0.0
+			if elig > 0 {
+				pct = float64(back) * 100 / float64(elig)
+			}
+			return map[string]any{"N": elig, "Back": back, "Pct": pct}
+		}
+		secs, ud, sess, errs := 0, 0, 0, 0
+		for i := 0; i < 7; i++ {
+			d := advDay(t - int64(i)*86400)
+			for _, s := range e.Act[d] {
+				secs += s
+				ud++
+			}
+			sess += e.Sess[d]
+			errs += e.Errs[d]
+		}
+		avgDay, avgSess, crash := 0.0, 0.0, 0.0
+		if ud > 0 {
+			avgDay = float64(secs) / float64(ud) / 60
+		}
+		if sess > 0 {
+			avgSess = float64(secs) / float64(sess) / 60
+			crash = float64(errs) * 100 / float64(sess)
+		}
+		wau := uniq(7)
+		p7, prev, cur := 0, map[string]bool{}, map[string]bool{}
+		for _, p := range S.Posts {
+			if p.TS >= t-7*86400 {
+				p7++
+				cur[p.User] = true
+			} else if p.TS >= t-14*86400 {
+				prev[p.User] = true
+			}
+		}
+		kept := 0
+		for id := range prev {
+			if cur[id] {
+				kept++
+			}
+		}
+		cr := 0.0
+		if len(prev) > 0 {
+			cr = float64(kept) * 100 / float64(len(prev))
+		}
+		ppa := 0.0
+		if wau > 0 {
+			ppa = float64(p7) / float64(wau)
+		}
+		perInv := map[string]int{}
+		for id := range e.RefOK {
+			perInv[x6().RefBy[id]]++
+		}
+		type ti struct {
+			U map[string]any
+			N int
+		}
+		top := []ti{}
+		for id, n := range perInv {
+			top = append(top, ti{uv(id), n})
+		}
+		sort.Slice(top, func(i, j int) bool { return top[i].N > top[j].N })
+		if len(top) > 5 {
+			top = top[:5]
+		}
+		sinceOut := since
+		js(w, map[string]any{"Labels": labels, "DAU14": dau, "Regs14": regs, "DAU": len(e.Act[advDay(t)]), "WAU": wau, "MAU": uniq(30), "Since": sinceOut,
+			"D1": ret(1), "D7": ret(7), "D30": ret(30), "AvgDayMin": avgDay, "AvgSessMin": avgSess, "Sessions7": sess, "PostsPerActive": ppa, "Posts7": p7,
+			"CreatorKeep": cr, "CreatorBase": len(prev), "Creators": len(e.Creators), "Users": len(S.Users),
+			"LinksMade": len(x6().Code), "Invited": len(x6().RefBy), "Genuine": len(e.RefOK), "Pending": len(e.RefPend), "TopInviters": top,
+			"Errors7": errs, "CrashRate": crash, "ErrLog": e.ErrLog})
+	})
+
+	// ----- onboarding profile and local discovery -----
+	api("gprofget", func(u *User, w http.ResponseWriter, r *http.Request) {
+		p := x14().Prof[u.ID]
+		if p == nil {
+			p = &GrowProf{}
+		}
+		mine := x6().Int[u.ID]
+		if mine == nil {
+			mine = []string{}
+		}
+		js(w, map[string]any{"State": p.State, "City": p.City, "School": p.School, "Goal": p.Goal, "Done": p.Done, "Interests": mine, "List": interestList})
+	})
+	api("gprofset", func(u *User, w http.ResponseWriter, r *http.Request) {
+		b := in(r)
+		p := x14().Prof[u.ID]
+		if p == nil {
+			p = &GrowProf{}
+			x14().Prof[u.ID] = p
+		}
+		p.State = growClip(b["state"], 40)
+		p.City = growClip(b["city"], 40)
+		p.School = growClip(b["school"], 60)
+		g := b["goal"]
+		if g == "student" || g == "creator" || g == "business" || g == "explore" {
+			p.Goal = g
+		}
+		p.Done = true
+		p.TS = now()
+		if b["list"] != "" {
+			var out []string
+			for _, s := range strings.Split(strings.ToLower(b["list"]), ",") {
+				s = strings.TrimSpace(s)
+				if has(interestList, s) && !has(out, s) && len(out) < 10 {
+					out = append(out, s)
+				}
+			}
+			x6().Int[u.ID] = out
+		}
+		save()
+		js(w, okv)
+	})
+	api("gdiscover", func(u *User, w http.ResponseWriter, r *http.Request) {
+		e := x14()
+		mp := e.Prof[u.ID]
+		myInt := x6().Int[u.ID]
+		ok := func(o *User) bool {
+			return o.ID != u.ID && !o.Banned && !has(u.Following, o.ID) && !blk(u, o) && !x().Priv[o.ID]
+		}
+		type sc struct {
+			ID string
+			N  int
+		}
+		like := []sc{}
+		local := []string{}
+		for id, o := range S.Users {
+			if !ok(o) {
+				continue
+			}
+			n := 0
+			for _, i := range x6().Int[id] {
+				if has(myInt, i) {
+					n++
+				}
+			}
+			if n > 0 {
+				like = append(like, sc{id, n})
+			}
+			if mp != nil && mp.State != "" && e.Prof[id] != nil && strings.EqualFold(e.Prof[id].State, mp.State) {
+				local = append(local, id)
+			}
+		}
+		sort.Slice(like, func(i, j int) bool {
+			if like[i].N != like[j].N {
+				return like[i].N > like[j].N
+			}
+			return like[i].ID < like[j].ID
+		})
+		sort.Strings(local)
+		likeIDs := []string{}
+		for _, s := range like {
+			likeIDs = append(likeIDs, s.ID)
+		}
+		cre := []string{}
+		for id := range e.Creators {
+			if S.Users[id] != nil && ok(S.Users[id]) {
+				cre = append(cre, id)
+			}
+		}
+		sort.Slice(cre, func(i, j int) bool { return e.Creators[cre[i]] > e.Creators[cre[j]] })
+		lp := []map[string]any{}
+		if mp != nil && mp.State != "" {
+			for i := len(S.Posts) - 1; i >= 0 && len(lp) < 12; i-- {
+				p := S.Posts[i]
+				if p.TS < now()-7*86400 {
+					continue
+				}
+				if p.Comm != "" || p.User == u.ID || S.Users[p.User] == nil || S.Users[p.User].Banned || x().Priv[p.User] || blk(u, S.Users[p.User]) {
+					continue
+				}
+				if q := e.Prof[p.User]; q != nil && strings.EqualFold(q.State, mp.State) {
+					lp = append(lp, pv(p))
+				}
+			}
+		}
+		state := ""
+		if mp != nil {
+			state = mp.State
+		}
+		js(w, map[string]any{"Like": growUserList(likeIDs, 12), "Local": growUserList(local, 12), "Creators": growUserList(cre, 12), "LocalPosts": lp, "State": state})
+	})
+
+	// ----- daily spark (a repeatable reason to come back) -----
+	api("sparktoday", func(u *User, w http.ResponseWriter, r *http.Request) {
+		t := now()
+		day := advDay(t)
+		start := t - t%86400
+		tag := "#amlinkspark"
+		joined := map[string]bool{}
+		mine := map[string]bool{}
+		for i := len(S.Posts) - 1; i >= 0; i-- {
+			p := S.Posts[i]
+			if p.TS < t-40*86400 {
+				continue
+			}
+			if !strings.Contains(strings.ToLower(p.Text), tag) {
+				continue
+			}
+			d := advDay(p.TS)
+			if p.TS >= start {
+				joined[p.User] = true
+			}
+			if p.User == u.ID {
+				mine[d] = true
+			}
+		}
+		streak := 0
+		for i := 0; i < 40; i++ {
+			d := advDay(t - int64(i)*86400)
+			if mine[d] {
+				streak++
+			} else if i > 0 {
+				break
+			}
+		}
+		js(w, map[string]any{"Day": day, "Prompt": growSparkText(day), "Tag": "#AmlinkSpark", "Joined": len(joined), "Done": mine[day], "Streak": streak})
+	})
+	api("sparkset", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "notify.send") {
+			return
+		}
+		b := in(r)
+		day := strings.TrimSpace(b["day"])
+		if _, err := time.Parse("2006-01-02", day); err != nil {
+			day = advDay(now())
+		}
+		x14().Prompts[day] = growClip(b["text"], 160)
+		if x14().Prompts[day] == "" {
+			delete(x14().Prompts, day)
+		}
+		ccLog(u, "set the Daily Spark for "+day)
+		save()
+		js(w, map[string]any{"Day": day, "Prompt": growSparkText(day)})
+	})
+
+	// ----- early creator programme -----
+	api("crlist", func(u *User, w http.ResponseWriter, r *http.Request) {
+		ids := []string{}
+		for id := range x14().Creators {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		js(w, map[string]any{"IDs": ids})
+	})
+	api("crstatus", func(u *User, w http.ResponseWriter, r *http.Request) {
+		e := x14()
+		_, isC := e.Creators[u.ID]
+		a := e.CrApps[u.ID]
+		out := map[string]any{"Creator": isC, "Total": len(e.Creators)}
+		if a != nil {
+			out["App"] = map[string]any{"Niche": a.Niche, "Links": a.Links, "About": a.About, "Status": a.Status, "Note": a.Note, "TS": a.TS}
+		}
+		js(w, out)
+	})
+	api("crapply", func(u *User, w http.ResponseWriter, r *http.Request) {
+		b := in(r)
+		e := x14()
+		if _, ok := e.Creators[u.ID]; ok {
+			fail(w, 400, "You are already an Early Creator")
+			return
+		}
+		niche, about, links := growClip(b["niche"], 60), growClip(b["about"], 600), growClip(b["links"], 300)
+		if niche == "" || rn(about) < 20 {
+			fail(w, 400, "Tell us your niche and a little about your content (at least 20 characters)")
+			return
+		}
+		a := e.CrApps[u.ID]
+		if a != nil && a.Status == "rejected" && now()-a.Reviewed < 7*86400 {
+			fail(w, 400, "You can apply again 7 days after the last review")
+			return
+		}
+		e.CrApps[u.ID] = &CrApp{User: u.ID, Niche: niche, Links: links, About: about, Status: "pending", TS: now()}
+		save()
+		js(w, okv)
+	})
+	api("cradmin", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "creators.manage") {
+			return
+		}
+		e := x14()
+		l := []*CrApp{}
+		for _, a := range e.CrApps {
+			l = append(l, a)
+		}
+		sort.Slice(l, func(i, j int) bool {
+			if (l[i].Status == "pending") != (l[j].Status == "pending") {
+				return l[i].Status == "pending"
+			}
+			return l[i].TS > l[j].TS
+		})
+		apps := []map[string]any{}
+		for _, a := range l {
+			if len(apps) >= 100 {
+				break
+			}
+			apps = append(apps, map[string]any{"U": uv(a.User), "Niche": a.Niche, "Links": a.Links, "About": a.About, "Status": a.Status, "Note": a.Note, "TS": a.TS})
+		}
+		cs := []map[string]any{}
+		for id, ts := range e.Creators {
+			m := uv(id)
+			m["Since"] = ts
+			cs = append(cs, m)
+		}
+		sort.Slice(cs, func(i, j int) bool { return cs[i]["Since"].(int64) > cs[j]["Since"].(int64) })
+		js(w, map[string]any{"Apps": apps, "Creators": cs, "Target": 100})
+	})
+	api("crreview", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "creators.manage") {
+			return
+		}
+		b := in(r)
+		e := x14()
+		id := b["id"]
+		if id == "" {
+			if t := ccFindUser(b["ident"]); t != nil {
+				id = t.ID
+			}
+		}
+		if S.Users[id] == nil {
+			fail(w, 404, "User not found")
+			return
+		}
+		a := e.CrApps[id]
+		switch b["op"] {
+		case "approve":
+			e.Creators[id] = now()
+			if a != nil {
+				a.Status, a.Reviewed = "approved", now()
+			}
+			ccLog(u, "approved @"+S.Users[id].Username+" as an Early Creator")
+		case "reject":
+			if a != nil {
+				a.Status, a.Reviewed, a.Note = "rejected", now(), growClip(b["note"], 200)
+			}
+			ccLog(u, "declined the creator application of @"+S.Users[id].Username)
+		case "remove":
+			delete(e.Creators, id)
+			if a != nil {
+				a.Status = "removed"
+			}
+			ccLog(u, "removed @"+S.Users[id].Username+" from Early Creators")
+		case "grant":
+			e.Creators[id] = now()
+			ccLog(u, "granted Early Creator to @"+S.Users[id].Username)
+		default:
+			fail(w, 400, "Not allowed")
+			return
+		}
+		save()
+		js(w, okv)
+	})
+
+	// ----- calm notifications: quiet hours and a daily limit -----
+	api("pushprefget", func(u *User, w http.ResponseWriter, r *http.Request) {
+		p := x14().PushPref[u.ID]
+		if p == nil {
+			p = &PushPref{QStart: 22 * 60, QEnd: 7 * 60, Cap: 20}
+		}
+		js(w, map[string]any{"QOn": p.QOn, "QStart": p.QStart, "QEnd": p.QEnd, "Cap": p.Cap, "TZ": p.TZ})
+	})
+	api("pushprefset", func(u *User, w http.ResponseWriter, r *http.Request) {
+		b := in(r)
+		p := &PushPref{QOn: b["qon"] == "1", QStart: growHM(b["qstart"], 22*60), QEnd: growHM(b["qend"], 7*60)}
+		p.Cap = int(advNum(b["cap"], 20, 1, 50))
+		p.TZ = int(advNum(b["tz"], 0, -720, 840))
+		x14().PushPref[u.ID] = p
+		save()
+		js(w, okv)
+	})
+	// ----- creator studio: simple, honest numbers about your own posts -----
+	api("creatorstats", func(u *User, w http.ResponseWriter, r *http.Request) {
+		t := now()
+		const days = 28
+		t0 := t - t%86400 - int64(days-1)*86400
+		labels := make([]string, days)
+		posts := make([]int, days)
+		reacts := make([]int, days)
+		for i := 0; i < days; i++ {
+			labels[i] = advDay(t0 + int64(i)*86400)
+		}
+		type tp struct {
+			P *Post
+			E int
+		}
+		top := []tp{}
+		hourE, hourN := [24]int{}, [24]int{}
+		total, reels := 0, 0
+		l28, c28, p28, lPrev, cPrev, pPrev, reels28 := 0, 0, 0, 0, 0, 0, 0
+		active := map[string]bool{}
+		for _, p := range S.Posts {
+			if p.User != u.ID {
+				continue
+			}
+			total++
+			if p.Kind == "video" {
+				reels++
+			}
+			e := len(p.Likes) + 2*len(p.Comments)
+			if p.TS >= t-90*86400 {
+				top = append(top, tp{p, e})
+			}
+			h := int((p.TS % 86400) / 3600)
+			hourE[h] += e
+			hourN[h]++
+			if p.TS >= t0 {
+				i := int((p.TS - t0) / 86400)
+				if i >= 0 && i < days {
+					posts[i]++
+					reacts[i] += len(p.Likes) + len(p.Comments)
+					active[labels[i]] = true
+				}
+				p28++
+				l28 += len(p.Likes)
+				c28 += len(p.Comments)
+				if p.Kind == "video" {
+					reels28++
+				}
+			} else if p.TS >= t0-int64(days)*86400 {
+				pPrev++
+				lPrev += len(p.Likes)
+				cPrev += len(p.Comments)
+			}
+		}
+		sort.Slice(top, func(i, j int) bool { return top[i].E > top[j].E })
+		tops := []map[string]any{}
+		for _, x := range top {
+			if len(tops) >= 5 {
+				break
+			}
+			tops = append(tops, map[string]any{"ID": x.P.ID, "Text": advClip(x.P.Text, 120), "Kind": x.P.Kind, "Media": x.P.Media, "TS": x.P.TS, "Likes": len(x.P.Likes), "Comments": len(x.P.Comments)})
+		}
+		type hs struct {
+			H   int
+			Avg float64
+			N   int
+		}
+		hl := []hs{}
+		for h := 0; h < 24; h++ {
+			if hourN[h] > 0 {
+				hl = append(hl, hs{h, float64(hourE[h]) / float64(hourN[h]), hourN[h]})
+			}
+		}
+		sort.Slice(hl, func(i, j int) bool { return hl[i].Avg > hl[j].Avg })
+		if len(hl) > 3 {
+			hl = hl[:3]
+		}
+		followers := 0
+		for _, o := range S.Users {
+			if has(o.Following, u.ID) {
+				followers++
+			}
+		}
+		_, ec := x14().Creators[u.ID]
+		js(w, map[string]any{"Labels": labels, "Posts": posts, "Reacts": reacts, "Followers": followers, "Following": len(u.Following), "Total": total, "Reels": reels,
+			"P28": p28, "L28": l28, "C28": c28, "Reels28": reels28, "PPrev": pPrev, "LPrev": lPrev, "CPrev": cPrev, "DaysActive": len(active), "Top": tops, "Hours": hl, "Early": ec})
+	})
+	// ----- feedback channel -----
+	api("fbsend", func(u *User, w http.ResponseWriter, r *http.Request) {
+		b := in(r)
+		e := x14()
+		text := growClip(b["text"], 1500)
+		cat := b["cat"]
+		if cat != "bug" && cat != "idea" && cat != "safety" && cat != "other" {
+			cat = "other"
+		}
+		if rn(text) < 5 {
+			fail(w, 400, "Please write a little more")
+			return
+		}
+		n := 0
+		for _, f := range e.Fb {
+			if f.User == u.ID && now()-f.TS < 86400 {
+				n++
+			}
+		}
+		if n >= 5 {
+			fail(w, 429, "You have sent a lot of feedback today. Please try again tomorrow")
+			return
+		}
+		e.Fb = append(e.Fb, &FbItem{ID: uid(), User: u.ID, Cat: cat, Text: text, Status: "new", TS: now()})
+		if len(e.Fb) > 3000 {
+			e.Fb = e.Fb[len(e.Fb)-3000:]
+		}
+		save()
+		js(w, okv)
+	})
+	api("fbmine", func(u *User, w http.ResponseWriter, r *http.Request) {
+		out := []map[string]any{}
+		l := x14().Fb
+		for i := len(l) - 1; i >= 0 && len(out) < 20; i-- {
+			if l[i].User == u.ID {
+				out = append(out, map[string]any{"Cat": l[i].Cat, "Text": l[i].Text, "Status": l[i].Status, "Reply": l[i].Reply, "TS": l[i].TS})
+			}
+		}
+		js(w, out)
+	})
+	api("fblist", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "support.view") {
+			return
+		}
+		out := []map[string]any{}
+		l := x14().Fb
+		for i := len(l) - 1; i >= 0 && len(out) < 200; i-- {
+			out = append(out, map[string]any{"ID": l[i].ID, "U": uv(l[i].User), "Cat": l[i].Cat, "Text": l[i].Text, "Status": l[i].Status, "Reply": l[i].Reply, "TS": l[i].TS})
+		}
+		js(w, out)
+	})
+	api("fbset", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "support.reply") {
+			return
+		}
+		b := in(r)
+		for _, f := range x14().Fb {
+			if f.ID == b["id"] {
+				if s := b["status"]; s == "new" || s == "seen" || s == "planned" || s == "done" {
+					f.Status = s
+				}
+				if _, has := b["reply"]; has {
+					f.Reply = growClip(b["reply"], 400)
+				}
+				save()
+				js(w, okv)
+				return
+			}
+		}
+		fail(w, 404, "Not found")
+	})
+
+	// ----- business pages -----
+	api("bizsave", func(u *User, w http.ResponseWriter, r *http.Request) {
+		b := in(r)
+		name := growClip(b["name"], 60)
+		if rn(name) < 2 {
+			fail(w, 400, "Give your business a name")
+			return
+		}
+		cat := b["cat"]
+		if !has(bizCats, cat) {
+			cat = "Other"
+		}
+		site := strings.TrimSpace(b["site"])
+		if site != "" && (!growHTTPS(site) || rn(site) > 300) {
+			fail(w, 400, "The website must start with https://")
+			return
+		}
+		logo := strings.TrimSpace(b["logo"])
+		if !growMedia(logo) || rn(logo) > 600 {
+			fail(w, 400, "Invalid logo")
+			return
+		}
+		e := x14()
+		p := e.Biz[u.ID]
+		if p == nil {
+			p = &BizPage{Owner: u.ID, Created: now()}
+			e.Biz[u.ID] = p
+		}
+		p.Name, p.Cat, p.About = name, cat, growClip(b["about"], 600)
+		p.Phone, p.Site, p.City, p.State = growClip(b["phone"], 30), site, growClip(b["city"], 40), growClip(b["state"], 40)
+		p.Hours, p.Logo, p.Updated = growClip(b["hours"], 80), logo, now()
+		save()
+		js(w, growBizView(p))
+	})
+	api("bizget", func(u *User, w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			id = u.ID
+		}
+		p := x14().Biz[id]
+		if p == nil || S.Users[id] == nil || S.Users[id].Banned {
+			js(w, map[string]any{"None": true})
+			return
+		}
+		js(w, growBizView(p))
+	})
+	api("bizlist", func(u *User, w http.ResponseWriter, r *http.Request) {
+		q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+		cat := r.URL.Query().Get("cat")
+		st := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("state")))
+		l := []*BizPage{}
+		for id, p := range x14().Biz {
+			o := S.Users[id]
+			if o == nil || o.Banned || blk(u, o) {
+				continue
+			}
+			if cat != "" && p.Cat != cat {
+				continue
+			}
+			if st != "" && strings.ToLower(p.State) != st {
+				continue
+			}
+			if q != "" && !strings.Contains(strings.ToLower(p.Name+" "+p.About+" "+p.City), q) {
+				continue
+			}
+			l = append(l, p)
+		}
+		sort.Slice(l, func(i, j int) bool { return l[i].Updated > l[j].Updated })
+		out := []map[string]any{}
+		for _, p := range l {
+			if len(out) >= 40 {
+				break
+			}
+			out = append(out, growBizView(p))
+		}
+		js(w, map[string]any{"List": out, "Cats": bizCats})
+	})
+	api("bizdel", func(u *User, w http.ResponseWriter, r *http.Request) {
+		id := in(r)["id"]
+		if id == "" {
+			id = u.ID
+		}
+		if id != u.ID && !u.Admin {
+			fail(w, 403, "Not allowed")
+			return
+		}
+		if x14().Biz[id] != nil {
+			delete(x14().Biz, id)
+			if id != u.ID {
+				ccLog(u, "removed a business page")
+			}
+			save()
+		}
+		js(w, okv)
+	})
+
+	// ----- community events -----
+	api("evlist", func(u *User, w http.ResponseWriter, r *http.Request) {
+		scope := r.URL.Query().Get("scope")
+		l := []*EventItem{}
+		for _, ev := range x14().Ev {
+			o := S.Users[ev.Owner]
+			if o == nil || o.Banned || blk(u, o) {
+				continue
+			}
+			if scope == "mine" {
+				if ev.Owner != u.ID && !has(ev.Going, u.ID) && !has(ev.Maybe, u.ID) {
+					continue
+				}
+			}
+			if ev.Start < now()-6*3600 && scope != "mine" {
+				continue
+			}
+			l = append(l, ev)
+		}
+		sort.Slice(l, func(i, j int) bool { return l[i].Start < l[j].Start })
+		out := []map[string]any{}
+		for _, ev := range l {
+			if len(out) >= 40 {
+				break
+			}
+			out = append(out, growEventView(ev, u.ID))
+		}
+		js(w, map[string]any{"List": out, "Cats": eventCats})
+	})
+	api("evcreate", func(u *User, w http.ResponseWriter, r *http.Request) {
+		b := in(r)
+		title := growClip(b["title"], 80)
+		if rn(title) < 3 {
+			fail(w, 400, "Give the event a title")
+			return
+		}
+		st, err := strconv.ParseInt(strings.TrimSpace(b["start"]), 10, 64)
+		if err != nil || st < now()-86400 || st > now()+400*86400 {
+			fail(w, 400, "Pick a date and time in the next year")
+			return
+		}
+		link := strings.TrimSpace(b["link"])
+		if link != "" && (!growHTTPS(link) || rn(link) > 300) {
+			fail(w, 400, "The link must start with https://")
+			return
+		}
+		cover := strings.TrimSpace(b["cover"])
+		if !growMedia(cover) || rn(cover) > 600 {
+			fail(w, 400, "Invalid cover image")
+			return
+		}
+		n := 0
+		for _, ev := range x14().Ev {
+			if ev.Owner == u.ID && ev.Start > now()-6*3600 {
+				n++
+			}
+		}
+		if n >= 5 && !u.Admin {
+			fail(w, 400, "You can have up to 5 upcoming events")
+			return
+		}
+		cat := b["cat"]
+		if !has(eventCats, cat) {
+			cat = "Community"
+		}
+		ev := &EventItem{ID: uid(), Owner: u.ID, Title: title, About: growClip(b["about"], 800), Place: growClip(b["place"], 120), Cat: cat, Cover: cover, Link: link, State: growClip(b["state"], 40),
+			Start: st, Created: now(), Online: b["online"] == "1", Going: []string{u.ID}, Maybe: []string{}}
+		x14().Ev[ev.ID] = ev
+		save()
+		js(w, growEventView(ev, u.ID))
+	})
+	api("evrsvp", func(u *User, w http.ResponseWriter, r *http.Request) {
+		b := in(r)
+		ev := x14().Ev[b["id"]]
+		if ev == nil {
+			fail(w, 404, "Event not found")
+			return
+		}
+		ev.Going, ev.Maybe = del(ev.Going, u.ID), del(ev.Maybe, u.ID)
+		if b["v"] == "going" && len(ev.Going) < 5000 {
+			ev.Going = append(ev.Going, u.ID)
+		} else if b["v"] == "maybe" && len(ev.Maybe) < 5000 {
+			ev.Maybe = append(ev.Maybe, u.ID)
+		}
+		save()
+		js(w, growEventView(ev, u.ID))
+	})
+	api("evdel", func(u *User, w http.ResponseWriter, r *http.Request) {
+		ev := x14().Ev[in(r)["id"]]
+		if ev == nil || (ev.Owner != u.ID && !u.Admin) {
+			fail(w, 403, "Not allowed")
+			return
+		}
+		if ev.Owner != u.ID {
+			ccLog(u, "removed the event \""+ev.Title+"\"")
+		}
+		delete(x14().Ev, ev.ID)
+		save()
+		js(w, okv)
+	})
+
+	// ----- my invites (genuine referrals) -----
+	api("refstatus", func(u *User, w http.ResponseWriter, r *http.Request) {
+		e := x14()
+		x := x6()
+		code := refCode(u.ID)
+		joined, genuine, pending := []map[string]any{}, 0, 0
+		for id, inv := range x.RefBy {
+			if inv != u.ID || S.Users[id] == nil {
+				continue
+			}
+			m := uv(id)
+			if e.RefOK[id] {
+				m["Status"] = "active"
+				genuine++
+			} else {
+				m["Status"] = "pending"
+				pending++
+			}
+			joined = append(joined, m)
+		}
+		sort.Slice(joined, func(i, j int) bool {
+			return joined[i]["Username"].(string) < joined[j]["Username"].(string)
+		})
+		if len(joined) > 50 {
+			joined = joined[:50]
+		}
+		save()
+		js(w, map[string]any{"Code": code, "Joined": len(joined), "Genuine": genuine, "Pending": pending, "List": joined})
+	})
+
+	// ----- launch plan, market focus and controlled beta (admin) -----
+	api("planget", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "settings.manage") {
+			return
+		}
+		e := x14()
+		codes := map[string]int{}
+		for k, v := range e.BetaCodes {
+			codes[k] = v
+		}
+		js(w, map[string]any{"Start": e.PlanStart, "Checks": e.Plan, "Q": e.PlanQ, "Market": e.Market, "Beta": e.Beta, "BetaCap": e.BetaCap, "Codes": codes, "Users": len(S.Users)})
+	})
+	api("planset", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "settings.manage") {
+			return
+		}
+		b := in(r)
+		e := x14()
+		if k := b["key"]; k != "" && rn(k) <= 40 {
+			if b["on"] == "1" {
+				e.Plan[k] = true
+			} else {
+				delete(e.Plan, k)
+			}
+		}
+		if s, has := b["start"]; has {
+			e.PlanStart = advDate(s, false)
+		}
+		if m := b["market"]; m == "nigeria" || m == "africa" || m == "global" {
+			e.Market = m
+		}
+		if k := b["q"]; k == "who" || k == "edge" || k == "why" {
+			e.PlanQ[k] = growClip(b["text"], 600)
+		}
+		if _, has := b["beta"]; has {
+			e.Beta = b["beta"] == "1"
+			e.BetaCap = int(advNum(b["cap"], 0, 0, 1000000))
+			ccLog(u, "updated the beta settings")
+		}
+		if b["newcode"] == "1" {
+			c := "b" + strings.ToLower(uid()[:6])
+			e.BetaCodes[c] = 0
+			ccLog(u, "created a beta invite code")
+		}
+		if c := b["delcode"]; c != "" {
+			delete(e.BetaCodes, c)
+		}
+		save()
+		js(w, okv)
+	})
+}
+
+// ---------- Control Center: staff, departments, roles, permissions, tasks, audit trail ----------
+type StaffRec struct {
+	UID, Dept, Role, Status, Note, By string
+	Perms, Manages                    []string
+	Invited, Updated, LastAct, LastIn int64
+}
+type DeptRec struct {
+	ID, Name, Manager string
+}
+type TaskRec struct {
+	ID, Title, Desc, Dept, Assignee, Priority, Status, By string
+	Due, TS, Upd                                          int64
+	Notes                                                 []string
+}
+type AuditRec struct {
+	TS                                             int64
+	Actor, ActorName, Role, Action, Target, Reason string
+}
+type PendInvite struct {
+	Email, Dept, Role, Note, By string
+	Perms, Manages              []string
+	TS                          int64
+}
+type Ext15 struct {
+	Staff    map[string]*StaffRec   `json:"ccStaff"`
+	Depts    map[string]*DeptRec    `json:"ccDepts"`
+	Tasks    map[string]*TaskRec    `json:"ccTasks"`
+	Pending  map[string]*PendInvite `json:"ccPending"`
+	Audit    []*AuditRec            `json:"ccAudit"`
+	Maint    bool                   `json:"ccMaint"`
+	MaintMsg string                 `json:"ccMaintMsg"`
+}
+
+var ccPerms = []string{"admin.access", "users.view", "users.view_all", "users.verify", "users.suspend", "users.delete",
+	"moderation.review", "moderation.remove", "support.view", "support.reply",
+	"ads.view", "ads.manage", "ads.review", "ads.pause",
+	"analytics.view", "analytics.export", "creators.manage", "notify.send", "tasks.manage",
+	"staff.view", "staff.invite", "staff.manage", "settings.manage", "security.view", "audit.view"}
+var ccRoles = []string{"superadmin", "manager", "operator", "moderator", "analyst"}
+var ccDeptTpl = map[string][]string{
+	"administration": {"admin.access", "users.view", "users.view_all", "users.verify", "notify.send", "tasks.manage", "creators.manage"},
+	"support":        {"admin.access", "support.view", "support.reply", "users.view"},
+	"moderation":     {"admin.access", "moderation.review", "moderation.remove", "users.view"},
+	"advertising":    {"admin.access", "ads.view", "ads.manage", "ads.pause"},
+	"community":      {"admin.access", "creators.manage", "notify.send", "users.view"},
+	"gaming":         {"admin.access"},
+	"technical":      {"admin.access", "analytics.view", "security.view"},
+	"analytics":      {"admin.access", "analytics.view", "analytics.export"},
+}
+var ccRoleTpl = map[string][]string{
+	"superadmin": {"admin.access", "users.view", "users.view_all", "users.verify", "users.suspend", "users.delete", "moderation.review", "moderation.remove", "support.view", "support.reply",
+		"ads.view", "ads.manage", "ads.review", "ads.pause", "analytics.view", "analytics.export", "creators.manage", "notify.send", "tasks.manage", "staff.view"},
+	"manager":   {"admin.access", "tasks.manage", "staff.view", "analytics.view"},
+	"operator":  {"admin.access"},
+	"moderator": {"admin.access", "moderation.review", "users.view"},
+	"analyst":   {"admin.access", "analytics.view", "analytics.export"},
+}
+var ccDeptNames = [][2]string{{"administration", "Administration"}, {"support", "User Support"}, {"moderation", "Content Moderation"}, {"advertising", "Advertising & Marketing"},
+	{"community", "Community Management"}, {"gaming", "Gaming & Tournaments"}, {"technical", "Technical Operations"}, {"analytics", "Analytics"}}
+
+func x15() *Ext15 {
+	e := &S.X15
+	if e.Staff == nil {
+		e.Staff = map[string]*StaffRec{}
+	}
+	if e.Depts == nil {
+		e.Depts = map[string]*DeptRec{}
+	}
+	if e.Tasks == nil {
+		e.Tasks = map[string]*TaskRec{}
+	}
+	if e.Pending == nil {
+		e.Pending = map[string]*PendInvite{}
+	}
+	if len(e.Depts) == 0 {
+		for _, d := range ccDeptNames {
+			e.Depts[d[0]] = &DeptRec{ID: d[0], Name: d[1]}
+		}
+	}
+	return e
+}
+
+// The Owner is the account whose verified email matches ADMIN_EMAIL (the existing trusted setup).
+func ccOwner(u *User) bool {
+	e := strings.TrimSpace(env("ADMIN_EMAIL"))
+	return u != nil && e != "" && u.Admin && strings.EqualFold(u.Email, e)
+}
+func ccSensitive(p string) bool {
+	return p == "staff.invite" || p == "staff.manage" || p == "settings.manage" || p == "security.view" || p == "audit.view"
+}
+
+// ccCan is the single permission check used by every Control Center endpoint (default deny).
+func ccCan(u *User, perm string) bool {
+	if u == nil || u.Banned {
+		return false
+	}
+	if ccOwner(u) {
+		return true
+	}
+	if s := x15().Staff[u.ID]; s != nil {
+		return s.Status == "active" && has(s.Perms, perm)
+	}
+	if u.Admin {
+		return !ccSensitive(perm)
+	}
+	return false
+}
+func ccNeed(u *User, w http.ResponseWriter, perm string) bool {
+	if !ccCan(u, perm) {
+		fail(w, 403, "Access denied. You do not have permission for this.")
+		return false
+	}
+	if s := x15().Staff[u.ID]; s != nil {
+		s.LastAct = now()
+	}
+	return true
+}
+func ccAudit(u *User, action, target, reason string) {
+	e := x15()
+	role := "admin"
+	if ccOwner(u) {
+		role = "owner"
+	} else if s := e.Staff[u.ID]; s != nil {
+		role = s.Role + "/" + s.Dept
+	}
+	e.Audit = append(e.Audit, &AuditRec{TS: now(), Actor: u.ID, ActorName: u.Username, Role: role, Action: advClip(action, 200), Target: advClip(target, 120), Reason: advClip(reason, 300)})
+	if len(e.Audit) > 20000 {
+		e.Audit = e.Audit[len(e.Audit)-20000:]
+	}
+	alog(u, strings.TrimSpace(action+" "+target))
+}
+func ccLog(u *User, s string) { ccAudit(u, s, "", "") }
+func ccParseList(s string, allowed []string) []string {
+	out := []string{}
+	for _, p := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == ';' }) {
+		p = strings.ToLower(strings.TrimSpace(p))
+		if has(allowed, p) && !has(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+func ccDeptIDs() []string {
+	ids := []string{}
+	for id := range x15().Depts {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+func ccFindUser(ident string) *User {
+	ident = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ident), "@")))
+	if ident == "" {
+		return nil
+	}
+	for _, o := range S.Users {
+		if strings.ToLower(o.Username) == ident || strings.ToLower(o.Email) == ident || o.ID == ident {
+			return o
+		}
+	}
+	return nil
+}
+
+// ccProtected is true when the actor must not act on the target (Owner, admins and staff are protected from non-Owners).
+func ccProtected(actor, t *User) bool {
+	if ccOwner(t) {
+		return true
+	}
+	if ccOwner(actor) {
+		return false
+	}
+	if t.Admin {
+		return true
+	}
+	if s := x15().Staff[t.ID]; s != nil && (s.Status == "active" || s.Status == "suspended") {
+		return true
+	}
+	return false
+}
+func ccPurge(id string) {
+	purgeMore(id)
+	delete(S.Users, id)
+	ps := S.Posts[:0]
+	for _, p := range S.Posts {
+		if p.User != id {
+			ps = append(ps, p)
+		}
+	}
+	S.Posts = ps
+	for t, v := range S.Sess {
+		if v == id {
+			delete(S.Sess, t)
+		}
+	}
+	for _, o := range S.Users {
+		o.Following = del(o.Following, id)
+	}
+}
+func ccSignOut(id string) {
+	for t, v := range S.Sess {
+		if v == id {
+			delete(S.Sess, t)
+			delete(S.SessTS, t)
+		}
+	}
+}
+func ccPage(r *http.Request) int {
+	p, err := strconv.Atoi(r.URL.Query().Get("p"))
+	if err != nil || p < 1 {
+		return 1
+	}
+	return p
+}
+func ccTaskVisible(u *User, t *TaskRec) bool {
+	if ccOwner(u) {
+		return true
+	}
+	s := x15().Staff[u.ID]
+	if s == nil {
+		return u.Admin
+	}
+	if s.Status != "active" {
+		return false
+	}
+	if t.Assignee == u.ID || t.By == u.ID || has(s.Manages, t.Dept) {
+		return true
+	}
+	return t.Assignee == "" && t.Dept == s.Dept
+}
+
+// ccDeptScope: may the user manage work inside this department?
+func ccDeptScope(u *User, dept string) bool {
+	if ccOwner(u) || (u.Admin && x15().Staff[u.ID] == nil) {
+		return true
+	}
+	s := x15().Staff[u.ID]
+	return s != nil && s.Status == "active" && has(s.Manages, dept)
+}
+
+func init() { extraCC() }
+func extraCC() {
+	okv := map[string]bool{"ok": true}
+	api("ccme", func(u *User, w http.ResponseWriter, r *http.Request) {
+		e := x15()
+		if e.Staff[u.ID] == nil && u.Email != "" && !x().NoVer[u.ID] {
+			k := strings.ToLower(u.Email)
+			if p := e.Pending[k]; p != nil {
+				e.Staff[u.ID] = &StaffRec{UID: u.ID, Dept: p.Dept, Role: p.Role, Status: "invited", Note: p.Note, By: p.By, Perms: p.Perms, Manages: p.Manages, Invited: p.TS, Updated: now()}
+				delete(e.Pending, k)
+				save()
+			}
+		}
+		perms := []string{}
+		for _, p := range ccPerms {
+			if ccCan(u, p) {
+				perms = append(perms, p)
+			}
+		}
+		out := map[string]any{"Owner": ccOwner(u), "Perms": perms, "Access": ccCan(u, "admin.access"), "Legacy": u.Admin && e.Staff[u.ID] == nil && !ccOwner(u)}
+		if s := e.Staff[u.ID]; s != nil {
+			dn := ""
+			if d := e.Depts[s.Dept]; d != nil {
+				dn = d.Name
+			}
+			out["Staff"] = map[string]any{"Role": s.Role, "Dept": s.Dept, "DeptName": dn, "Status": s.Status, "Manages": s.Manages, "By": uv(s.By)}
+			if s.Status == "active" {
+				if now()-s.LastAct > 1800 {
+					s.LastIn = now()
+				}
+				s.LastAct = now()
+			}
+		}
+		js(w, out)
+	})
+	api("ccaccept", func(u *User, w http.ResponseWriter, r *http.Request) {
+		s := x15().Staff[u.ID]
+		if s == nil || s.Status != "invited" {
+			fail(w, 400, "There is no invitation to answer")
+			return
+		}
+		if in(r)["ok"] == "1" {
+			s.Status, s.Updated, s.LastIn, s.LastAct = "active", now(), now(), now()
+			ccAudit(u, "accepted the staff invitation", "@"+u.Username, "")
+		} else {
+			delete(x15().Staff, u.ID)
+			ccAudit(u, "declined the staff invitation", "@"+u.Username, "")
+		}
+		save()
+		js(w, okv)
+	})
+	api("ccstaff", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "staff.view") {
+			return
+		}
+		e := x15()
+		full := ccCan(u, "staff.manage")
+		me := e.Staff[u.ID]
+		rows := []map[string]any{}
+		for id, s := range e.Staff {
+			if o := S.Users[id]; o != nil {
+				if !full && !ccOwner(u) && (me == nil || !has(me.Manages, s.Dept)) {
+					continue
+				}
+				m := uv(id)
+				m["Role"], m["Dept"], m["Status"], m["Manages"], m["Invited"], m["LastAct"], m["LastIn"] = s.Role, s.Dept, s.Status, s.Manages, s.Invited, s.LastAct, s.LastIn
+				if full {
+					m["Perms"], m["Note"], m["Email"] = s.Perms, s.Note, o.Email
+				}
+				rows = append(rows, m)
+			}
+		}
+		sort.Slice(rows, func(i, j int) bool { return rows[i]["Username"].(string) < rows[j]["Username"].(string) })
+		depts := []map[string]any{}
+		for _, id := range ccDeptIDs() {
+			d := e.Depts[id]
+			n := 0
+			for _, s := range e.Staff {
+				if s.Dept == id && (s.Status == "active" || s.Status == "invited") {
+					n++
+				}
+			}
+			m := map[string]any{"ID": d.ID, "Name": d.Name, "Count": n, "Manager": d.Manager}
+			if o := S.Users[d.Manager]; o != nil {
+				m["ManagerName"] = o.Username
+			}
+			depts = append(depts, m)
+		}
+		out := map[string]any{"Staff": rows, "Depts": depts, "Roles": ccRoles, "Perms": ccPerms, "RoleTpl": ccRoleTpl, "DeptTpl": ccDeptTpl, "Full": full}
+		if full {
+			pend := []map[string]any{}
+			for _, p := range e.Pending {
+				pend = append(pend, map[string]any{"Email": p.Email, "Dept": p.Dept, "Role": p.Role, "TS": p.TS})
+			}
+			out["Pending"] = pend
+		}
+		if ccOwner(u) {
+			leg := []map[string]any{}
+			for id, o := range S.Users {
+				if o.Admin && !ccOwner(o) && e.Staff[id] == nil {
+					leg = append(leg, uv(id))
+				}
+			}
+			out["LegacyAdmins"] = leg
+		}
+		js(w, out)
+	})
+	api("ccstaffadd", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "staff.invite") {
+			return
+		}
+		b := in(r)
+		e := x15()
+		dept, role := b["dept"], b["role"]
+		if e.Depts[dept] == nil || !has(ccRoles, role) {
+			fail(w, 400, "Choose a department and a role")
+			return
+		}
+		if (role == "superadmin" || role == "manager") && !ccOwner(u) {
+			fail(w, 403, "Only the Owner can create Super Admins and Department Managers")
+			return
+		}
+		perms := ccParseList(b["perms"], ccPerms)
+		for _, p := range perms {
+			if !ccCan(u, p) {
+				fail(w, 403, "You cannot grant a permission you do not have ("+p+")")
+				return
+			}
+		}
+		if !has(perms, "admin.access") {
+			perms = append(perms, "admin.access")
+		}
+		manages := []string{}
+		if role == "manager" {
+			manages = ccParseList(b["manages"], ccDeptIDs())
+			if len(manages) == 0 {
+				manages = []string{dept}
+			}
+		}
+		note := advClip(b["note"], 300)
+		ident := strings.TrimSpace(b["ident"])
+		t := ccFindUser(ident)
+		if t == nil {
+			l := strings.ToLower(ident)
+			if !strings.Contains(l, "@") || rn(l) > 120 {
+				fail(w, 404, "No Amlink account with that username. Ask them to sign up first, or invite them by email address.")
+				return
+			}
+			e.Pending[l] = &PendInvite{Email: l, Dept: dept, Role: role, Note: note, By: u.ID, Perms: perms, Manages: manages, TS: now()}
+			ccAudit(u, "invited a staff member by email", l, role+" in "+dept)
+			save()
+			js(w, map[string]any{"Pending": true})
+			return
+		}
+		if ccOwner(t) || t.ID == u.ID {
+			fail(w, 400, "That account cannot be added as staff")
+			return
+		}
+		if s := e.Staff[t.ID]; s != nil && s.Status != "revoked" {
+			fail(w, 400, "That person is already on the team. Edit them from the staff list.")
+			return
+		}
+		e.Staff[t.ID] = &StaffRec{UID: t.ID, Dept: dept, Role: role, Status: "invited", Note: note, By: u.ID, Perms: perms, Manages: manages, Invited: now(), Updated: now()}
+		ccAudit(u, "invited staff member", "@"+t.Username, role+" in "+dept)
+		save()
+		js(w, map[string]any{"Pending": false})
+	})
+	api("ccstaffset", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "staff.manage") {
+			return
+		}
+		b := in(r)
+		e := x15()
+		s := e.Staff[b["id"]]
+		t := S.Users[b["id"]]
+		if s == nil || t == nil {
+			fail(w, 404, "Staff member not found")
+			return
+		}
+		if ccOwner(t) {
+			fail(w, 400, "The Owner cannot be changed here")
+			return
+		}
+		if !ccOwner(u) && (s.UID == u.ID || s.Role == "superadmin" || s.Role == "manager") {
+			fail(w, 403, "Only the Owner can change this account")
+			return
+		}
+		reason := advClip(b["reason"], 300)
+		switch b["op"] {
+		case "update":
+			role, dept := b["role"], b["dept"]
+			if role == "" {
+				role = s.Role
+			}
+			if dept == "" {
+				dept = s.Dept
+			}
+			if !has(ccRoles, role) || e.Depts[dept] == nil {
+				fail(w, 400, "Invalid role or department")
+				return
+			}
+			if (role == "superadmin" || role == "manager") && !ccOwner(u) {
+				fail(w, 403, "Only the Owner can make Super Admins and Department Managers")
+				return
+			}
+			perms := ccParseList(b["perms"], ccPerms)
+			for _, p := range perms {
+				if !ccCan(u, p) {
+					fail(w, 403, "You cannot grant a permission you do not have ("+p+")")
+					return
+				}
+			}
+			if !has(perms, "admin.access") && s.Status == "active" {
+				perms = append(perms, "admin.access")
+			}
+			added, removed := []string{}, []string{}
+			for _, p := range perms {
+				if !has(s.Perms, p) {
+					added = append(added, p)
+				}
+			}
+			for _, p := range s.Perms {
+				if !has(perms, p) {
+					removed = append(removed, p)
+				}
+			}
+			s.Role, s.Dept, s.Perms = role, dept, perms
+			s.Manages = []string{}
+			if role == "manager" {
+				s.Manages = ccParseList(b["manages"], ccDeptIDs())
+				if len(s.Manages) == 0 {
+					s.Manages = []string{dept}
+				}
+			}
+			if _, has := b["note"]; has {
+				s.Note = advClip(b["note"], 300)
+			}
+			s.Updated = now()
+			ccAudit(u, "changed access for @"+t.Username+" (role "+role+", dept "+dept+")", "+"+strings.Join(added, ",")+" -"+strings.Join(removed, ","), reason)
+		case "suspend":
+			s.Status, s.Updated = "suspended", now()
+			ccAudit(u, "suspended staff access", "@"+t.Username, reason)
+		case "reinstate":
+			if s.Status != "suspended" {
+				fail(w, 400, "Only suspended staff can be reinstated")
+				return
+			}
+			s.Status, s.Updated = "active", now()
+			ccAudit(u, "reinstated staff access", "@"+t.Username, reason)
+		case "revoke":
+			s.Status, s.Perms, s.Manages, s.Updated = "revoked", []string{}, []string{}, now()
+			for _, d := range e.Depts {
+				if d.Manager == s.UID {
+					d.Manager = ""
+				}
+			}
+			ccAudit(u, "revoked staff access", "@"+t.Username, reason)
+		case "signout":
+			ccSignOut(t.ID)
+			ccAudit(u, "signed a staff member out of every device", "@"+t.Username, reason)
+		default:
+			fail(w, 400, "Not allowed")
+			return
+		}
+		save()
+		js(w, okv)
+	})
+	api("ccdeptsave", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "staff.manage") {
+			return
+		}
+		b := in(r)
+		e := x15()
+		id := b["id"]
+		name := advClip(b["name"], 50)
+		if b["del"] == "1" {
+			for _, s := range e.Staff {
+				if s.Dept == id && s.Status != "revoked" {
+					fail(w, 400, "Move or revoke this department's staff first")
+					return
+				}
+			}
+			if d := e.Depts[id]; d != nil {
+				delete(e.Depts, id)
+				ccAudit(u, "deleted department", d.Name, "")
+				save()
+			}
+			js(w, okv)
+			return
+		}
+		d := e.Depts[id]
+		if d == nil {
+			if rn(name) < 2 {
+				fail(w, 400, "Give the department a name")
+				return
+			}
+			id = strings.ToLower(uid()[:8])
+			d = &DeptRec{ID: id}
+			e.Depts[id] = d
+		}
+		if rn(name) >= 2 {
+			d.Name = name
+		}
+		if _, has := b["manager"]; has {
+			m := b["manager"]
+			if m != "" {
+				if s := e.Staff[m]; s == nil || s.Status != "active" {
+					fail(w, 400, "The manager must be an active staff member")
+					return
+				}
+			}
+			d.Manager = m
+		}
+		ccAudit(u, "updated department", d.Name, "")
+		save()
+		js(w, okv)
+	})
+
+	// ----- tasks -----
+	api("cctasks", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "admin.access") {
+			return
+		}
+		mine := r.URL.Query().Get("scope") == "mine"
+		l := []*TaskRec{}
+		for _, t := range x15().Tasks {
+			if !ccTaskVisible(u, t) || (mine && t.Assignee != u.ID) {
+				continue
+			}
+			l = append(l, t)
+		}
+		rank := map[string]int{"urgent": 0, "high": 1, "normal": 2, "low": 3}
+		done := func(t *TaskRec) int {
+			if t.Status == "completed" {
+				return 1
+			}
+			return 0
+		}
+		sort.Slice(l, func(i, j int) bool {
+			if done(l[i]) != done(l[j]) {
+				return done(l[i]) < done(l[j])
+			}
+			if rank[l[i].Priority] != rank[l[j].Priority] {
+				return rank[l[i].Priority] < rank[l[j].Priority]
+			}
+			return l[i].TS > l[j].TS
+		})
+		out := []map[string]any{}
+		for _, t := range l {
+			if len(out) >= 200 {
+				break
+			}
+			dn := t.Dept
+			if d := x15().Depts[t.Dept]; d != nil {
+				dn = d.Name
+			}
+			m := map[string]any{"ID": t.ID, "Title": t.Title, "Desc": t.Desc, "Dept": t.Dept, "DeptName": dn, "Priority": t.Priority, "Status": t.Status, "Due": t.Due, "TS": t.TS, "Upd": t.Upd, "Notes": t.Notes, "Mine": t.Assignee == u.ID,
+				"Can": (t.Assignee == u.ID) || (ccCan(u, "tasks.manage") && ccDeptScope(u, t.Dept))}
+			if t.Assignee != "" {
+				m["Assignee"] = uv(t.Assignee)
+			}
+			out = append(out, m)
+		}
+		js(w, map[string]any{"Tasks": out, "CanCreate": ccCan(u, "tasks.manage")})
+	})
+	api("cctasksave", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "admin.access") {
+			return
+		}
+		b := in(r)
+		e := x15()
+		stOK := func(s string) bool { return s == "open" || s == "progress" || s == "waiting" || s == "completed" }
+		prOK := func(s string) bool { return s == "low" || s == "normal" || s == "high" || s == "urgent" }
+		if id := b["id"]; id != "" {
+			t := e.Tasks[id]
+			if t == nil || !ccTaskVisible(u, t) {
+				fail(w, 404, "Task not found")
+				return
+			}
+			manage := ccCan(u, "tasks.manage") && ccDeptScope(u, t.Dept)
+			if !manage && t.Assignee != u.ID {
+				fail(w, 403, "Access denied. This task is not assigned to you.")
+				return
+			}
+			if st := b["status"]; stOK(st) {
+				t.Status = st
+			}
+			if n := advClip(b["note"], 300); n != "" {
+				t.Notes = append(t.Notes, time.Now().UTC().Format("2006-01-02 15:04")+" @"+u.Username+": "+n)
+				if len(t.Notes) > 30 {
+					t.Notes = t.Notes[len(t.Notes)-30:]
+				}
+			}
+			if manage {
+				if v := advClip(b["title"], 100); rn(v) >= 3 {
+					t.Title = v
+				}
+				if _, has := b["desc"]; has {
+					t.Desc = advClip(b["desc"], 800)
+				}
+				if p := b["priority"]; prOK(p) {
+					t.Priority = p
+				}
+				if _, has := b["due"]; has {
+					t.Due = advDate(b["due"], false)
+				}
+				if a, has := b["assignee"]; has {
+					if a == "" {
+						t.Assignee = ""
+					} else if s := e.Staff[a]; s != nil && s.Status == "active" {
+						t.Assignee = a
+					}
+				}
+			}
+			t.Upd = now()
+			save()
+			js(w, okv)
+			return
+		}
+		if !ccCan(u, "tasks.manage") {
+			fail(w, 403, "Access denied. You cannot create tasks.")
+			return
+		}
+		dept := b["dept"]
+		if e.Depts[dept] == nil || !ccDeptScope(u, dept) {
+			fail(w, 403, "Access denied. Choose a department you manage.")
+			return
+		}
+		title := advClip(b["title"], 100)
+		if rn(title) < 3 {
+			fail(w, 400, "Give the task a title")
+			return
+		}
+		pr := b["priority"]
+		if !prOK(pr) {
+			pr = "normal"
+		}
+		t := &TaskRec{ID: uid(), Title: title, Desc: advClip(b["desc"], 800), Dept: dept, Priority: pr, Status: "open", By: u.ID, Due: advDate(b["due"], false), TS: now(), Upd: now()}
+		if a := b["assignee"]; a != "" {
+			if s := e.Staff[a]; s != nil && s.Status == "active" {
+				t.Assignee = a
+			}
+		}
+		e.Tasks[t.ID] = t
+		if len(e.Tasks) > 5000 {
+			for id, x := range e.Tasks {
+				if x.Status == "completed" && now()-x.Upd > 90*86400 {
+					delete(e.Tasks, id)
+				}
+			}
+		}
+		ccAudit(u, "created task", title, "")
+		save()
+		js(w, okv)
+	})
+	api("cctaskdel", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "tasks.manage") {
+			return
+		}
+		t := x15().Tasks[in(r)["id"]]
+		if t == nil || !ccDeptScope(u, t.Dept) {
+			fail(w, 403, "Access denied")
+			return
+		}
+		delete(x15().Tasks, t.ID)
+		ccAudit(u, "deleted task", t.Title, "")
+		save()
+		js(w, okv)
+	})
+
+	// ----- users (permission-filtered, paginated) -----
+	api("ccusers", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "users.view") {
+			return
+		}
+		all := ccCan(u, "users.view_all")
+		q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+		f := r.URL.Query().Get("f")
+		l := []*User{}
+		for id, o := range S.Users {
+			switch f {
+			case "banned":
+				if !o.Banned {
+					continue
+				}
+			case "verified":
+				if !o.Verified {
+					continue
+				}
+			case "admin":
+				if !o.Admin {
+					continue
+				}
+			case "staff":
+				if x15().Staff[id] == nil {
+					continue
+				}
+			case "online":
+				if now()-o.Seen > 120 || o.Hide {
+					continue
+				}
+			}
+			if q != "" && !(strings.Contains(strings.ToLower(o.Username), q) || o.ID == q || (all && strings.Contains(strings.ToLower(o.Email), q))) {
+				continue
+			}
+			l = append(l, o)
+		}
+		sort.Slice(l, func(i, j int) bool {
+			if l[i].Seen != l[j].Seen {
+				return l[i].Seen > l[j].Seen
+			}
+			return l[i].ID < l[j].ID
+		})
+		const per = 25
+		p := ccPage(r)
+		total := len(l)
+		pages := (total + per - 1) / per
+		if pages < 1 {
+			pages = 1
+		}
+		if p > pages {
+			p = pages
+		}
+		out := []map[string]any{}
+		for i := (p - 1) * per; i < total && i < p*per; i++ {
+			o := l[i]
+			m := uv(o.ID)
+			m["Banned"], m["Seen"], m["Admin"], m["Joined"] = o.Banned, o.Seen, o.Admin, x().Born[o.ID]
+			if s := x15().Staff[o.ID]; s != nil && s.Status != "revoked" {
+				m["StaffRole"] = s.Role
+			}
+			if ccOwner(o) {
+				m["Owner"] = true
+			}
+			if all {
+				m["Email"], m["Country"] = o.Email, o.Country
+			}
+			out = append(out, m)
+		}
+		js(w, map[string]any{"Total": total, "Page": p, "Pages": pages, "List": out, "All": all,
+			"CanVerify": ccCan(u, "users.verify"), "CanSuspend": ccCan(u, "users.suspend"), "CanDelete": ccCan(u, "users.delete")})
+	})
+	api("ccuseract", func(u *User, w http.ResponseWriter, r *http.Request) {
+		b := in(r)
+		t := S.Users[b["id"]]
+		op := b["op"]
+		reason := advClip(b["reason"], 300)
+		if t == nil {
+			fail(w, 404, "User not found")
+			return
+		}
+		need := ""
+		switch op {
+		case "verify", "unverify":
+			need = "users.verify"
+		case "suspend", "reinstate":
+			need = "users.suspend"
+		case "delete":
+			need = "users.delete"
+		default:
+			fail(w, 400, "Not allowed")
+			return
+		}
+		if !ccNeed(u, w, need) {
+			return
+		}
+		if t.ID == u.ID || ccProtected(u, t) {
+			fail(w, 403, "Access denied. This account is protected.")
+			return
+		}
+		if (op == "suspend" || op == "delete") && rn(reason) < 3 {
+			fail(w, 400, "Please write a short reason")
+			return
+		}
+		switch op {
+		case "verify":
+			t.Verified = true
+			ccAudit(u, "verified account", "@"+t.Username, reason)
+		case "unverify":
+			t.Verified = false
+			ccAudit(u, "removed verification from", "@"+t.Username, reason)
+		case "suspend":
+			t.Banned = true
+			ccAudit(u, "suspended account", "@"+t.Username, reason)
+		case "reinstate":
+			t.Banned = false
+			ccAudit(u, "reinstated account", "@"+t.Username, reason)
+		case "delete":
+			ccAudit(u, "deleted account", "@"+t.Username, reason)
+			ccPurge(t.ID)
+		}
+		save()
+		js(w, okv)
+	})
+
+	// ----- moderation -----
+	api("ccposts", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "moderation.review") {
+			return
+		}
+		q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+		const per = 20
+		p := ccPage(r)
+		out := []map[string]any{}
+		skip, total := (p-1)*per, 0
+		for i := len(S.Posts) - 1; i >= 0; i-- {
+			po := S.Posts[i]
+			if q != "" {
+				un := ""
+				if o := S.Users[po.User]; o != nil {
+					un = strings.ToLower(o.Username)
+				}
+				if !strings.Contains(strings.ToLower(po.Text), q) && !strings.Contains(un, q) {
+					continue
+				}
+			}
+			total++
+			if total > skip && len(out) < per {
+				out = append(out, pv(po))
+			}
+		}
+		js(w, map[string]any{"List": out, "Page": p, "Total": total, "More": total > p*per, "CanRemove": ccCan(u, "moderation.remove")})
+	})
+	api("ccreports", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "moderation.review") {
+			return
+		}
+		rp := []map[string]any{}
+		for _, x := range S.Reports {
+			if len(rp) >= 200 {
+				break
+			}
+			m := map[string]any{"ID": x.ID, "By": uv(x.By), "Reason": x.Reason, "TS": x.TS}
+			if po := fp(x.Post); po != nil {
+				m["P"] = pv(po)
+			}
+			rp = append(rp, m)
+		}
+		js(w, map[string]any{"List": rp, "CanRemove": ccCan(u, "moderation.remove")})
+	})
+	api("ccmodact", func(u *User, w http.ResponseWriter, r *http.Request) {
+		b := in(r)
+		reason := advClip(b["reason"], 300)
+		switch b["op"] {
+		case "dismiss":
+			if !ccNeed(u, w, "moderation.review") {
+				return
+			}
+			keep := S.Reports[:0]
+			for _, x := range S.Reports {
+				if x.ID != b["id"] {
+					keep = append(keep, x)
+				}
+			}
+			S.Reports = keep
+			ccAudit(u, "dismissed a report", b["id"], reason)
+			save()
+			js(w, okv)
+		case "remove":
+			if !ccNeed(u, w, "moderation.remove") {
+				return
+			}
+			if rn(reason) < 3 {
+				fail(w, 400, "Please write a short reason")
+				return
+			}
+			for i, po := range S.Posts {
+				if po.ID == b["id"] {
+					who := po.User
+					if o := S.Users[who]; o != nil && ccProtected(u, o) {
+						fail(w, 403, "Access denied. This account is protected.")
+						return
+					}
+					dropFiles(append([]string{po.Media}, po.More...)...)
+					if o := x3().PO[po.ID]; o != nil {
+						dropFiles(o.Poster)
+						delete(x3().PO, po.ID)
+					}
+					S.Posts = append(S.Posts[:i], S.Posts[i+1:]...)
+					keep := S.Reports[:0]
+					for _, x := range S.Reports {
+						if x.Post != b["id"] {
+							keep = append(keep, x)
+						}
+					}
+					S.Reports = keep
+					ccAudit(u, "removed a post", b["id"], reason)
+					save()
+					js(w, okv)
+					return
+				}
+			}
+			fail(w, 404, "Post not found")
+		default:
+			fail(w, 400, "Not allowed")
+		}
+	})
+	api("ccnotice", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "notify.send") {
+			return
+		}
+		if r.Method == http.MethodPost {
+			t := strings.TrimSpace(in(r)["text"])
+			if rn(t) > 200 {
+				fail(w, 400, "Keep it under 200 characters")
+				return
+			}
+			S.Notice = t
+			ccAudit(u, "updated the announcement banner (reaches every user)", "", t)
+			save()
+		}
+		js(w, map[string]any{"Notice": S.Notice})
+	})
+
+	// ----- audit trail, security centre, platform settings -----
+	api("ccaudit", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "audit.view") {
+			return
+		}
+		q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+		const per = 50
+		p := ccPage(r)
+		out := []map[string]any{}
+		skip, total := (p-1)*per, 0
+		l := x15().Audit
+		for i := len(l) - 1; i >= 0; i-- {
+			a := l[i]
+			if q != "" && !strings.Contains(strings.ToLower(a.Action+" "+a.Target+" "+a.ActorName+" "+a.Reason), q) {
+				continue
+			}
+			total++
+			if total > skip && len(out) < per {
+				out = append(out, map[string]any{"TS": a.TS, "Actor": a.ActorName, "Role": a.Role, "Action": a.Action, "Target": a.Target, "Reason": a.Reason})
+			}
+		}
+		legacy := []string{}
+		if p == 1 && q == "" {
+			for i := len(S.Log) - 1; i >= 0 && len(legacy) < 60; i-- {
+				legacy = append(legacy, S.Log[i])
+			}
+		}
+		js(w, map[string]any{"List": out, "Page": p, "Total": total, "More": total > p*per, "Legacy": legacy})
+	})
+	api("ccsecurity", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "security.view") {
+			return
+		}
+		e := x15()
+		rows := []map[string]any{}
+		for id, s := range e.Staff {
+			if S.Users[id] == nil {
+				continue
+			}
+			m := uv(id)
+			m["Role"], m["Dept"], m["Status"], m["LastAct"], m["LastIn"], m["Seen"] = s.Role, s.Dept, s.Status, s.LastAct, s.LastIn, S.Users[id].Seen
+			rows = append(rows, m)
+		}
+		sort.Slice(rows, func(i, j int) bool { return rows[i]["LastAct"].(int64) > rows[j]["LastAct"].(int64) })
+		ch := []map[string]any{}
+		for i := len(e.Audit) - 1; i >= 0 && len(ch) < 40; i-- {
+			a := e.Audit[i]
+			if strings.Contains(a.Action, "staff") || strings.Contains(a.Action, "access") || strings.Contains(a.Action, "department") {
+				ch = append(ch, map[string]any{"TS": a.TS, "Actor": a.ActorName, "Action": a.Action, "Target": a.Target, "Reason": a.Reason})
+			}
+		}
+		active, susp := 0, 0
+		for _, s := range e.Staff {
+			if s.Status == "active" {
+				active++
+			} else if s.Status == "suspended" {
+				susp++
+			}
+		}
+		js(w, map[string]any{"Staff": rows, "Changes": ch, "Active": active, "Suspended": susp, "Sessions": len(S.Sess)})
+	})
+	api("ccsettings", func(u *User, w http.ResponseWriter, r *http.Request) {
+		if !ccNeed(u, w, "settings.manage") {
+			return
+		}
+		e := x15()
+		if r.Method == http.MethodPost {
+			b := in(r)
+			e.Maint = b["maint"] == "1"
+			e.MaintMsg = advClip(b["msg"], 160)
+			ccAudit(u, "changed maintenance mode", map[bool]string{true: "ON", false: "OFF"}[e.Maint], "")
+			save()
+		}
+		t0 := time.Now()
+		rr := S
+		rr.Users, rr.Posts, rr.Msgs = nil, nil, nil
+		rest, _ := json.Marshal(rr)
+		ms := time.Since(t0).Milliseconds()
+		actN := 0
+		for _, m := range x14().Act {
+			actN += len(m)
+		}
+		data := map[string]any{"RestBytes": len(rest), "MarshalMs": ms, "Users": len(S.Users), "Posts": len(S.Posts), "Msgs": len(S.Msgs), "ActEntries": actN, "DB": env("DATABASE_URL") != ""}
+		js(w, map[string]any{"Maint": e.Maint, "Msg": e.MaintMsg, "Beta": x14().Beta, "BetaCap": x14().BetaCap, "Users": len(S.Users), "Data": data})
 	})
 }
