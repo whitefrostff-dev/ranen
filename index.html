@@ -7854,7 +7854,7 @@ function vStudio(){
   else if(d.DaysActive<6)tips.push('You posted on '+d.DaysActive+' of the last 28 days. Posting a little more often gives people more chances to find you.');
   else tips.push('You posted on '+d.DaysActive+' of the last 28 days. Steady posting is paying off, so keep going.');
   if(d.Total>=5&&hrs.length)tips.push('Your past posts did best around '+hrs.join(', ')+' (your local time). Try posting near those hours.');
-  if(d.Reels28>0&&d.P28>d.Reels28)tips.push('You mix reels and posts. Compare them in the list below and do more of what gets more reactions.');
+  if(d.Reels28>0&&d.P28>d.Reels28)tips.push('You mix reels and posts. Check your best posts above and do more of what gets the most reactions.');
   if(!d.Early)tips.push('Want the ✦ Early Creator badge and early access? Apply in the Creators tab.');
   return '<div class="adm-kpis">'+kpi('Followers',fmt(d.Followers),'following '+fmt(d.Following))+kpi('Posts · 28 days',fmt(d.P28),arrow(chg(d.P28,d.PPrev)))+kpi('Reactions · 28 days',fmt(d.L28+d.C28),arrow(chg(eng,prev)))+kpi('Per post',d.P28?(eng/d.P28).toFixed(1):'0','average reactions')+'</div>'+
   '<div class="adm-card"><h3>Reactions by day<small>likes and comments on posts made that day</small></h3><svg viewBox="0 0 '+W+' '+Hh+'" style="width:100%;height:auto;display:block">'+bars+'</svg><p class="hint" style="margin-top:8px">White bars are days you posted. Reactions keep arriving after you post, so recent days can still grow.</p></div>'+
@@ -8033,14 +8033,15 @@ async function placeSpark(){
 document.addEventListener('click',e=>{const b=e.target.closest('[data-spark="join"]');if(b){e.preventDefault();e.stopPropagation();amCompose((sparkC.d&&sparkC.d.Tag||'#AmlinkSpark')+' ')}},true);
 
 /* ---------- drawer entries ---------- */
-try{const od=openDr;openDr=function(){od.apply(this,arguments);const d=q('#dr');if(d&&!q('[data-hub="cc"]',d)&&window.__ccme&&((window.__ccme.Access&&!ME.Admin)||(window.__ccme.Staff&&window.__ccme.Staff.Status==='invited')))d.insertAdjacentHTML('beforeend','<p class="sg">Team</p><div class="cd"><button class="sr" data-hub="cc"><i>🛠</i>'+(window.__ccme.Access?'Control Center':'Staff invitation')+'<em>›</em></button></div>');
+try{const od=openDr;openDr=function(){od.apply(this,arguments);const d=q('#dr');{const cm=window.__ccme,inv=!!(cm&&cm.Staff&&cm.Staff.Status==='invited'),show=d&&!q('[data-hub="cc"]',d)&&((cm&&cm.Access)||inv||(!cm&&ME&&ME.Admin));
+  if(show){const html='<p class="sg">Team</p><div class="cd"><button class="sr" data-hub="cc"><i>🛠</i>'+(inv&&!(cm&&cm.Access)?'Staff invitation':'Control Center')+'<em>›</em></button></div>',first=d.querySelector('.sg');if(first)first.insertAdjacentHTML('beforebegin',html);else d.insertAdjacentHTML('beforeend',html)}}
   if(d&&!q('[data-hub="open"]',d))d.insertAdjacentHTML('beforeend','<p class="sg">Amlink Hub</p><div class="cd"><button class="sr" data-hub="open" data-v="home"><i>✨</i>Discover and Daily Spark<em>›</em></button><button class="sr" data-hub="open" data-v="events"><i>📅</i>Events<em>›</em></button><button class="sr" data-hub="open" data-v="biz"><i>🛍</i>Local businesses<em>›</em></button><button class="sr" data-hub="open" data-v="invite"><i>💌</i>Invite friends<em>›</em></button><button class="sr" data-hub="open" data-v="creators"><i>✦</i>Early Creator programme<em>›</em></button><button class="sr" data-hub="open" data-v="help"><i>🛡</i>Feedback and safety<em>›</em></button></div>')}}catch(e){}
 try{invite=function(){open('invite');return Promise.resolve()}}catch(e){}
 
 /* ---------- start once a user is signed in ---------- */
 function startUser(){
   if(started)return;const app=q('#app');if(typeof ME==='undefined'||!ME||!app||app.classList.contains('out'))return;
-  started=true;loadCR();A('ccme').then(m=>{window.__ccme=m}).catch(()=>{});setTimeout(pulse,3000);setInterval(pulse,60000);setInterval(loadCR,300000);
+  started=true;loadCR();A('ccme').then(m=>{window.__ccme=m;if(location.hash==='#admin'&&m.Access){try{amOpenAdmin()}catch(e){}}}).catch(()=>{});setTimeout(pulse,3000);setInterval(pulse,60000);setInterval(loadCR,300000);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pulse()});
   setTimeout(()=>onboard(false),4500);
 }
