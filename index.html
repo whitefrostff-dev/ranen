@@ -4840,6 +4840,136 @@ button:focus-visible{animation:amButtonPop .22s ease-out}
 }
 </style>
 
+
+<style id="amlink-lean-v3">
+html,body{overflow-x:hidden}#main{overflow-x:hidden;position:relative}#main img,#main video,#main canvas{max-width:100%}
+/* layers: nothing may sit under the top bar */
+#scrim{z-index:160!important}#md{z-index:150!important}#sh{z-index:165!important}#dsc{z-index:168!important}#dr{z-index:170!important}
+#stu,#vedt,#pedt,#crp,#call,#au{z-index:200!important}#ts{z-index:300!important}
+body:has(#stu) #tb,body:has(#stu) nav,body:has(#vedt) #tb,body:has(#vedt) nav,body:has(#crp) #tb{display:none!important}
+/* top bar: four icons */
+#app #tb{display:block!important;padding:calc(env(safe-area-inset-top,0px) + 6px) 10px 6px!important;min-height:0!important}
+#app #tb .lean-tb{display:grid!important;grid-template-columns:repeat(4,1fr);gap:4px;width:100%;max-width:none;background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important}
+#app #tb .lean-tb button{position:relative;display:grid;place-items:center;height:46px;border:0;border-radius:14px;background:transparent!important;color:var(--mut)!important;box-shadow:none!important;padding:0!important}
+#app #tb .lean-tb button svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#app #tb .lean-tb button.on{color:var(--fg)!important;background:color-mix(in srgb,var(--fg) 10%,transparent)!important}
+#app #tb .lean-tb b{position:absolute;top:5px;left:calc(50% + 6px);min-width:16px;height:16px;border-radius:8px;background:#f02849;color:#fff;font-size:10px;display:grid;place-items:center;padding:0 4px}
+#app #tb .lean-tb b[hidden]{display:none}
+/* bottom bar: Game, +, Profile */
+nav:not(.x){justify-content:space-around}
+nav button{flex:1}
+/* profile */
+#main .cov{height:auto!important;aspect-ratio:3/1;min-height:120px;max-height:210px;border-radius:0 0 22px 22px!important}
+#main .pfc{display:block!important;margin:-46px 0 0!important;padding:0 16px 6px;text-align:left!important}
+#main .pfc>*{grid-column:auto!important}
+#main .pfc .rng{display:block;width:92px;height:92px;margin-bottom:10px}
+#main .pfc .rng .av{width:92px!important;height:92px!important;border:4px solid var(--bg)!important}
+#main .pfc .pfn{padding:0}#main .pfc .pfn h2{display:flex;align-items:center;flex-wrap:wrap;gap:4px;justify-content:flex-start!important;font-size:22px;line-height:1.2;margin:0}
+#main .pfc .pfn small{display:block;margin-top:2px;font-size:14px}
+#main .pfc .bio{margin:10px 0 0;font-size:15px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.pfweb{display:inline-flex;align-items:center;gap:6px;margin-top:8px;max-width:100%;color:var(--fg);font-weight:700;font-size:14px;text-decoration:none;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#main .pfc .act{display:flex!important;gap:8px;margin:14px 0 4px}
+#main .pfc .act button{flex:1 1 0;min-width:0!important;height:42px;border-radius:12px;font-weight:700}
+#main .pfc .pst{display:grid!important;grid-template-columns:repeat(4,1fr);gap:0;margin-top:12px;padding:10px 0;border:1px solid var(--line);border-radius:16px;background:var(--card);text-align:center}
+#main .pfc .pst b{display:block;font-size:18px}#main .pfc .pst small{font-size:12px}
+.pfmenu{position:absolute;top:10px;right:12px;z-index:5;width:40px;height:40px;border-radius:50%;border:0;background:#0007;color:#fff;font-size:20px;backdrop-filter:blur(10px)}
+#main .pt{display:flex;position:sticky;top:0;z-index:3}#main .pt button{flex:1;padding:12px 4px}
+#main .gr{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:3px}#main .gr .tl{aspect-ratio:1;border-radius:6px;overflow:hidden}#main .gr .tl img,#main .gr .tl video{width:100%;height:100%;object-fit:cover}
+/* balanced pages */
+#main>.ch2{display:flex;align-items:center;justify-content:space-between;padding:12px 16px}
+#main>.rpc,#main>.gc,#main #gbody>*{box-sizing:border-box}
+#main>.rpc{margin:10px 12px}
+#main .am-feature-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#main .gc{margin:10px 12px}
+.ctl{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* ban screen: a page of its own */
+body:has(#apl) #tb,body:has(#apl) nav,body:has(#apl) #main{display:none!important}
+#md:has(#apl){position:fixed!important;inset:0;z-index:2000!important;display:grid!important;place-items:center;padding:24px;background:var(--bg)!important;overflow:auto}
+#md:has(#apl) .box{width:100%;max-width:420px;display:grid;gap:14px;text-align:center;background:transparent!important;border:0!important;box-shadow:none!important}
+#md:has(#apl) h3{font-size:26px;margin:0}#md:has(#apl) #apl{display:grid;gap:14px}
+#md:has(#apl) textarea{min-height:130px;text-align:left}
+.banic{font-size:54px;line-height:1}
+</style>
+<script id="amlink-lean-v3-js">
+(()=>{
+const S=d=>'<svg viewBox="0 0 24 24">'+d+'</svg>';
+const TB='<div class="seg primary-swipe-nav lean-tb">'+
+'<button data-a="nv" data-t="feed" aria-label="Home">'+S('<path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>')+'</button>'+
+'<button data-a="nv" data-t="alerts" aria-label="Inbox">'+S('<path d="M4 4h16v12H9l-5 4z"/>')+'<b id="nb" hidden></b><b id="tnb" hidden></b></button>'+
+'<button data-a="nv" data-t="reels" aria-label="Video">'+S('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 8 6 4-6 4z"/>')+'</button>'+
+'<button data-am="market" aria-label="Marketplace">'+S('<path d="M4 8h16l-1 12H5zM8 8V6a4 4 0 0 1 8 0v2"/>')+'</button></div>';
+const tb=document.getElementById('tb');if(tb)tb.innerHTML=TB;
+const NAV='<button data-t="games">'+S('<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10v5M4.5 12.5h5M16 11.5h.01M18.5 14h.01"/>')+'Game</button><button class="pl2" data-a="plus" aria-label="Create">+</button><button data-t="me">'+S('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>')+'Profile</button>';
+const nav=document.querySelector('nav'),fix=()=>{if(nav.querySelector('[data-t=people]'))nav.innerHTML=NAV};
+fix();new MutationObserver(fix).observe(nav,{childList:true});
+// website field: profile link, edit form, save
+const pf9=pfDraw;pfDraw=function(){pf9();const m=document.getElementById('main'),a=m.querySelector('.pfc .act');if(!a||!PF)return;
+ const w=PF.Website||'';
+ if(/^https?:\/\//.test(w)){const l=document.createElement('a');l.className='pfweb';l.href=w;l.target='_blank';l.rel='noopener noreferrer nofollow';l.textContent='🔗 '+w.replace(/^https?:\/\/(www\.)?/,'').replace(/\/$/,'');a.before(l)}
+ else if(PF.IsMe){a.insertAdjacentHTML('beforebegin','<button class="pfweb" data-a="ep">＋ Add website</button>')}
+ if(PF.IsMe&&!m.querySelector('.pfmenu'))m.insertAdjacentHTML('afterbegin','<button class="pfmenu" data-a="dr" aria-label="Menu">☰</button>')};
+const ep9=editP;editP=function(){ep9();const b=document.getElementById('bio');if(!b||document.getElementById('ewb'))return;
+ (b.closest('label')||b).insertAdjacentHTML('afterend','<label class="fl2">Website or link<input id="ewb" maxlength="120" inputmode="url" autocapitalize="none" placeholder="https://yourwebsite.com" value="'+E(ME.Website||'')+'"></label>')};
+const A9=A;A=async(p,b)=>{if(p==='bio'&&b){const w=document.getElementById('ewb');if(w)b.website=w.value.trim()}return A9(p,b)};
+// ban screen icon
+new MutationObserver(()=>{const a=document.getElementById('apl');if(a&&!a.dataset.k){a.dataset.k=1;a.insertAdjacentHTML('afterbegin','<div class="banic">⛔</div>')}}).observe(document.body,{childList:true,subtree:true});
+})();
+</script>
+
+<style id="amlink-reels-v4">
+#app.reels-mode #main{background:#000!important;padding:0!important;overflow:hidden!important}
+#app.reels-mode .rl{height:100%!important;background:#000;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;margin:0!important;max-width:none!important;border-radius:0!important}
+#app.reels-mode .reel{position:relative;width:100%!important;max-width:none!important;height:100%!important;min-height:100%!important;margin:0!important;border-radius:0!important;background:#000;scroll-snap-align:start;scroll-snap-stop:always;overflow:hidden}
+#app.reels-mode .reel video{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:cover!important;border-radius:0!important;transform:none!important;background:#000}
+#app.reels-mode .reel video.land{object-fit:contain!important}
+#app.reels-mode .reel .shade{background:linear-gradient(transparent 55%,#0009)!important;inset:0!important;transform:none!important;width:100%!important;height:100%!important;border-radius:0!important}
+#app.reels-mode .am-watermark,#app.reels-mode .reel .rvm{display:none!important}
+#app.reels-mode .rt{position:absolute;z-index:6;top:calc(env(safe-area-inset-top,0px) + 8px);left:0;right:0;display:flex;justify-content:center;gap:24px;padding:6px 52px 6px 12px;pointer-events:auto}
+#app.reels-mode .rt button{background:none!important;box-shadow:none!important;border:0!important;border-bottom:3px solid transparent!important;border-radius:0!important;color:#ffffffb0!important;font-size:17px;font-weight:700;padding:6px 2px;text-shadow:0 1px 5px #0008}
+#app.reels-mode .rt button.on{color:#fff!important;border-bottom-color:#fff!important}
+.rsearch{position:absolute;right:14px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;background:none;color:#fff;display:grid;place-items:center;padding:0}
+.rsearch svg{width:26px;height:26px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}
+#app.reels-mode .info{position:absolute!important;left:14px!important;right:86px!important;bottom:22px!important;top:auto!important;width:auto!important;display:grid;gap:8px;color:#fff;z-index:4;text-shadow:0 1px 6px #000a}
+#app.reels-mode .info .rmeta{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:800}
+#app.reels-mode .info .rmeta>span,#app.reels-mode .info .rmeta .rfb{display:none!important}
+#app.reels-mode .rcp{font-size:15px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
+#app.reels-mode .rmu{display:inline-flex;align-self:start;max-width:100%;font-size:13px;padding:6px 12px;border-radius:999px;background:#0006;border:1px solid #ffffff30;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app.reels-mode .rail{position:absolute!important;right:8px!important;left:auto!important;bottom:14px!important;top:auto!important;display:flex!important;flex-direction:column;align-items:center;gap:14px;z-index:5}
+#app.reels-mode .rail>button{width:50px;min-width:0;padding:0;background:none!important;border:0!important;box-shadow:none!important;color:#fff!important;font-size:33px;line-height:1.1;display:grid;justify-items:center;gap:2px;text-shadow:0 1px 6px #0009}
+#app.reels-mode .rail>button span{font-size:12px;font-weight:700}
+#app.reels-mode .rail .lk.on{color:#fe2c55!important}
+#app.reels-mode .rail .ra{position:relative;width:50px;height:50px;margin-bottom:12px}
+#app.reels-mode .rail .ra .av{width:50px!important;height:50px!important;border:2px solid #fff!important}
+.rfplus{position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);width:22px;height:22px;border-radius:50%;background:#fe2c55;color:#fff;border:0;font-size:17px;font-weight:800;line-height:1;display:grid;place-items:center;padding:0}
+.rdisc{width:44px;height:44px;border-radius:50%;background:radial-gradient(circle,#f5c518 0 18%,#111 20% 100%);border:6px solid #222;animation:rdsp 5s linear infinite;margin-top:2px}
+@keyframes rdsp{to{transform:rotate(360deg)}}
+#app.reels-mode .reel .am-reel-more{position:absolute;right:11px;bottom:4px;opacity:0;pointer-events:none}
+#app.reels-mode .rbar{position:absolute!important;left:12px!important;right:12px!important;bottom:2px!important;width:auto!important;height:3px!important;background:#ffffff40!important;z-index:6;border-radius:2px}
+@media(max-height:760px){#app.reels-mode .rail [data-a=gift],#app.reels-mode .rail [data-a=duet]{display:none!important}}
+/* bottom bar in reels: Home, Game, +, Inbox, Profile */
+#app.reels-mode nav{display:flex!important;height:64px;background:#000!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important}
+#app.reels-mode nav button{display:flex!important;flex:1;background:transparent!important;color:#ffffffa0!important}
+#app.reels-mode nav button.on{color:#fff!important}
+#app.reels-mode nav button.pl2{flex:0 0 58px;background:#fff!important;color:#000!important;border-radius:14px!important;height:38px;align-self:center;box-shadow:-3px 0 0 #25f4ee,3px 0 0 #fe2c55!important;border:0!important}
+</style>
+<script id="amlink-reels-v4-js">
+(()=>{
+const app=document.getElementById('app'),nav=document.querySelector('nav'),main=document.getElementById('main');
+const S=d=>'<svg viewBox="0 0 24 24">'+d+'</svg>';
+const RNAV='<button data-rn="1" class="on" data-t="feed">'+S('<path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>')+'Home</button><button data-t="games">'+S('<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10v5M4.5 12.5h5M16 11.5h.01M18.5 14h.01"/>')+'Game</button><button class="pl2" data-a="plus" aria-label="Create">+</button><button data-t="alerts">'+S('<path d="M4 4h16v12H9l-5 4z"/>')+'Inbox</button><button data-t="me">'+S('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>')+'Profile</button>';
+const fixNav=()=>{if(app.classList.contains('reels-mode')&&!nav.querySelector('[data-rn]'))nav.innerHTML=RNAV};
+new MutationObserver(fixNav).observe(nav,{childList:true});
+new MutationObserver(fixNav).observe(app,{attributes:true,attributeFilter:['class']});
+const dec=()=>document.querySelectorAll('.reel:not([data-d])').forEach(r=>{r.dataset.d=1;
+ const v=r.querySelector('video'),ra=r.querySelector('.rail .ra'),rt=r.querySelector('.rt'),rail=r.querySelector('.rail');
+ if(v){const f=()=>v.classList.toggle('land',v.videoWidth>v.videoHeight*1.1);v.addEventListener('loadedmetadata',f);if(v.readyState>0)f()}
+ const fb=r.querySelector('.rfb');
+ if(ra&&fb&&fb.textContent.trim()=='Follow')ra.insertAdjacentHTML('beforeend','<button class="rfplus" data-a="rfol" data-i="'+ra.dataset.i+'" aria-label="Follow">+</button>');
+ if(rt&&!rt.querySelector('.rsearch'))rt.insertAdjacentHTML('beforeend','<button class="rsearch" data-a="xp" aria-label="Search">'+S('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>')+'</button>');
+ if(rail&&!rail.querySelector('.rdisc'))rail.insertAdjacentHTML('beforeend','<div class="rdisc"></div>')});
+new MutationObserver(dec).observe(main,{childList:true,subtree:true});dec();
+})();
+</script>
 </body>
 </html>
 <style id="amlink-game-audio-controls-v2">
