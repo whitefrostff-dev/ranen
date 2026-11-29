@@ -4841,7 +4841,7 @@ button:focus-visible{animation:amButtonPop .22s ease-out}
 </style>
 
 
-<style id="amlink-lean-v3">
+<style id="amlink-lean-v3">:root{
 html,body{overflow-x:hidden}#main{overflow-x:hidden;position:relative}#main img,#main video,#main canvas{max-width:100%}
 /* layers: nothing may sit under the top bar */
 #scrim{z-index:160!important}#md{z-index:150!important}#sh{z-index:165!important}#dsc{z-index:168!important}#dr{z-index:170!important}
@@ -4889,7 +4889,7 @@ body:has(#apl) #tb,body:has(#apl) nav,body:has(#apl) #main{display:none!importan
 #md:has(#apl) h3{font-size:26px;margin:0}#md:has(#apl) #apl{display:grid;gap:14px}
 #md:has(#apl) textarea{min-height:130px;text-align:left}
 .banic{font-size:54px;line-height:1}
-</style>
+}</style>
 <script id="amlink-lean-v3-js">
 (()=>{
 const S=d=>'<svg viewBox="0 0 24 24">'+d+'</svg>';
@@ -4898,10 +4898,9 @@ const TB='<div class="seg primary-swipe-nav lean-tb">'+
 '<button data-a="nv" data-t="alerts" aria-label="Inbox">'+S('<path d="M4 4h16v12H9l-5 4z"/>')+'<b id="nb" hidden></b><b id="tnb" hidden></b></button>'+
 '<button data-a="nv" data-t="reels" aria-label="Video">'+S('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 8 6 4-6 4z"/>')+'</button>'+
 '<button data-am="market" aria-label="Marketplace">'+S('<path d="M4 8h16l-1 12H5zM8 8V6a4 4 0 0 1 8 0v2"/>')+'</button></div>';
-const tb=document.getElementById('tb');if(tb)tb.innerHTML=TB;
-const NAV='<button data-t="games">'+S('<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10v5M4.5 12.5h5M16 11.5h.01M18.5 14h.01"/>')+'Game</button><button class="pl2" data-a="plus" aria-label="Create">+</button><button data-t="me">'+S('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>')+'Profile</button>';
-const nav=document.querySelector('nav'),fix=()=>{if(nav.querySelector('[data-t=people]'))nav.innerHTML=NAV};
-fix();new MutationObserver(fix).observe(nav,{childList:true});
+
+const NAV='<button data-t="games">'+S('<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10v5M4.5 12.5h5M16 11.5h.01M18.5 14h.01"/>')+'Game</button><button class="pl2" data-a="plus" aria-label="Create">'+S('<path d="M12 5v14M5 12h14" stroke-width="2.6"/>')+'</button><button data-t="me">'+S('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>')+'Profile</button>';
+
 // website field: profile link, edit form, save
 const pf9=pfDraw;pfDraw=function(){pf9();const m=document.getElementById('main'),a=m.querySelector('.pfc .act');if(!a||!PF)return;
  const w=PF.Website||'';
@@ -4916,7 +4915,7 @@ new MutationObserver(()=>{const a=document.getElementById('apl');if(a&&!a.datase
 })();
 </script>
 
-<style id="amlink-reels-v4">
+<style id="amlink-reels-v4">@keyframes rdsp{to{transform:rotate(360deg)}}:root{
 #app.reels-mode #main{background:#000!important;padding:0!important;overflow:hidden!important}
 #app.reels-mode .rl{height:100%!important;background:#000;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;margin:0!important;max-width:none!important;border-radius:0!important}
 #app.reels-mode .reel{position:relative;width:100%!important;max-width:none!important;height:100%!important;min-height:100%!important;margin:0!important;border-radius:0!important;background:#000;scroll-snap-align:start;scroll-snap-stop:always;overflow:hidden}
@@ -4942,7 +4941,7 @@ new MutationObserver(()=>{const a=document.getElementById('apl');if(a&&!a.datase
 #app.reels-mode .rail .ra .av{width:50px!important;height:50px!important;border:2px solid #fff!important}
 .rfplus{position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);width:22px;height:22px;border-radius:50%;background:#fe2c55;color:#fff;border:0;font-size:17px;font-weight:800;line-height:1;display:grid;place-items:center;padding:0}
 .rdisc{width:44px;height:44px;border-radius:50%;background:radial-gradient(circle,#f5c518 0 18%,#111 20% 100%);border:6px solid #222;animation:rdsp 5s linear infinite;margin-top:2px}
-@keyframes rdsp{to{transform:rotate(360deg)}}
+
 #app.reels-mode .reel .am-reel-more{position:absolute;right:11px;bottom:4px;opacity:0;pointer-events:none}
 #app.reels-mode .rbar{position:absolute!important;left:12px!important;right:12px!important;bottom:2px!important;width:auto!important;height:3px!important;background:#ffffff40!important;z-index:6;border-radius:2px}
 @media(max-height:760px){#app.reels-mode .rail [data-a=gift],#app.reels-mode .rail [data-a=duet]{display:none!important}}
@@ -4951,15 +4950,12 @@ new MutationObserver(()=>{const a=document.getElementById('apl');if(a&&!a.datase
 #app.reels-mode nav button{display:flex!important;flex:1;background:transparent!important;color:#ffffffa0!important}
 #app.reels-mode nav button.on{color:#fff!important}
 #app.reels-mode nav button.pl2{flex:0 0 58px;background:#fff!important;color:#000!important;border-radius:14px!important;height:38px;align-self:center;box-shadow:-3px 0 0 #25f4ee,3px 0 0 #fe2c55!important;border:0!important}
-</style>
+}</style>
 <script id="amlink-reels-v4-js">
 (()=>{
 const app=document.getElementById('app'),nav=document.querySelector('nav'),main=document.getElementById('main');
 const S=d=>'<svg viewBox="0 0 24 24">'+d+'</svg>';
-const RNAV='<button data-rn="1" class="on" data-t="feed">'+S('<path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>')+'Home</button><button data-t="games">'+S('<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10v5M4.5 12.5h5M16 11.5h.01M18.5 14h.01"/>')+'Game</button><button class="pl2" data-a="plus" aria-label="Create">+</button><button data-t="alerts">'+S('<path d="M4 4h16v12H9l-5 4z"/>')+'Inbox</button><button data-t="me">'+S('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>')+'Profile</button>';
-const fixNav=()=>{if(app.classList.contains('reels-mode')&&!nav.querySelector('[data-rn]'))nav.innerHTML=RNAV};
-new MutationObserver(fixNav).observe(nav,{childList:true});
-new MutationObserver(fixNav).observe(app,{attributes:true,attributeFilter:['class']});
+const RNAV='<button data-rn="1" class="on" data-t="feed">'+S('<path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>')+'Home</button><button data-t="games">'+S('<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10v5M4.5 12.5h5M16 11.5h.01M18.5 14h.01"/>')+'Game</button><button class="pl2" data-a="plus" aria-label="Create">'+S('<path d="M12 5v14M5 12h14" stroke-width="2.6"/>')+'</button><button data-t="alerts">'+S('<path d="M4 4h16v12H9l-5 4z"/>')+'Inbox</button><button data-t="me">'+S('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>')+'Profile</button>';
 const dec=()=>document.querySelectorAll('.reel:not([data-d])').forEach(r=>{r.dataset.d=1;
  const v=r.querySelector('video'),ra=r.querySelector('.rail .ra'),rt=r.querySelector('.rt'),rail=r.querySelector('.rail');
  if(v){const f=()=>v.classList.toggle('land',v.videoWidth>v.videoHeight*1.1);v.addEventListener('loadedmetadata',f);if(v.readyState>0)f()}
@@ -8180,3 +8176,190 @@ setTimeout(()=>{startUser();placeSpark()},1500);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&root&&!root.hidden)close()});
 })();
 </script>
+
+<style id="amlink-final-v5">
+:root #app #tb>#am-top{display:grid!important;grid-template-columns:repeat(4,1fr);gap:4px;width:100%;padding:2px 0}
+html:root body #app #tb>#nz-hd,html:root body #app #tb>#nz-tabs{display:none!important}
+:root #app #tb{padding:calc(env(safe-area-inset-top,0px) + 6px) 10px 6px!important;min-height:0!important}
+#am-top button{position:relative;display:grid;place-items:center;height:46px;border:0;border-radius:14px;background:transparent;color:var(--mut);padding:0}
+#am-top button svg{width:26px;height:26px}
+#am-top button.on{color:var(--fg);background:color-mix(in srgb,var(--fg) 12%,transparent)}
+#am-top b{position:absolute;top:5px;left:calc(50% + 6px);min-width:16px;height:16px;border-radius:8px;background:#f02849;color:#fff;font-size:10px;display:grid;place-items:center;padding:0 4px}
+#am-top b[hidden],nav [hidden]{display:none!important}
+html:root body #app #stu .pgh{display:flex!important;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top,0px) + 10px) 14px 10px!important}
+html:root body #app #stu #stup{flex:0 0 auto!important;width:auto!important;height:38px!important;min-width:0!important;padding:0 20px!important;margin-left:auto!important;border-radius:999px!important;font-size:15px!important;line-height:38px!important;white-space:nowrap}
+html:root body #app #stu .pgh>button[data-a=stux]{width:40px;height:40px;flex:0 0 40px;padding:0!important;border-radius:50%}
+
+html:root body #app #main >.rpc,html:root body #app #main >.nz-hero,html:root body #app #main >.nz-feat{margin-left:15px!important;margin-right:15px!important;width:auto!important;max-width:none!important;box-sizing:border-box}
+html:root body #app #main >.nz-sec,html:root body #app #main >.nz-gg{margin-left:15px!important;margin-right:15px!important;width:auto!important;box-sizing:border-box;padding-left:0!important;padding-right:0!important}
+html:root body #app #main .nz-hero{gap:12px;padding-right:14px!important}html:root body #app #main .nz-hero>div{min-width:0;flex:1 1 auto}
+html:root body #app #main .nz-all{flex:0 0 auto;white-space:nowrap;padding:0 14px!important;min-width:0!important}
+html:root body #app #main .nz-gg{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px}
+html:root body #app #main .nz-gg>.nz-gc{width:auto!important;margin:0!important;min-width:0}
+html:root body #app.reels-mode .rt button::before{display:none!important}
+#md:has(#apl){align-content:center}
+html:root body #app.reels-mode nav>button[data-t=me]{display:grid!important;width:auto!important;flex:1 1 0!important;opacity:1!important;visibility:visible!important}html:root body #app.reels-mode nav>button[hidden]{display:none!important}html:root body #app.reels-mode .rt button svg{display:none!important}
+html:root body #app.reels-mode #tb{display:none!important}
+html:root body #app.reels-mode .info{bottom:98px!important}html:root body #app.reels-mode .rail{bottom:90px!important}html:root body #app.reels-mode .rbar{bottom:80px!important}
+html:root body #app.reels-mode .am-reel-more{display:none!important}
+
+html:root body #app #main .cov{display:block!important;position:relative!important;width:100%!important;height:150px!important;min-height:150px!important;border-radius:0 0 22px 22px!important}
+html:root body #app #main .pfc{display:flex!important;flex-direction:column;align-items:stretch;margin:-46px 0 0!important;padding:0 16px 6px!important;text-align:left!important;gap:0}
+html:root body #app #main .pfc>*{grid-column:auto!important;margin-left:0!important;margin-right:0!important}
+html:root body #app #main .pfc .rng{order:1;align-self:flex-start;width:90px!important;height:90px!important;margin:0 0 10px!important}
+html:root body #app #main .pfc .rng .av.big{width:90px!important;height:90px!important;border:4px solid var(--bg)!important}
+html:root body #app #main .pfc .pfn{order:2;align-self:stretch!important;width:100%!important;max-width:none!important;padding:0!important;margin:0!important;text-align:left!important}
+html:root body #app #main .pfc .pfn h2{display:flex!important;flex-wrap:wrap;align-items:center;justify-content:flex-start!important;gap:6px;margin:0!important;font-size:22px!important;line-height:1.2}
+html:root body #app #main .pfc .pfn small{display:block;margin-top:2px}
+html:root body #app #main .pfc .pst{order:3;display:grid!important;grid-template-columns:repeat(4,1fr);margin:14px 0 0!important;padding:10px 0;border:1px solid var(--line);border-radius:16px;background:var(--card);text-align:center}
+html:root body #app #main .pfc .pst b{display:block;font-size:18px}html:root body #app #main .pfc .pst small{font-size:12px}
+html:root body #app #main .pfc .bio{order:4;align-self:stretch!important;width:100%!important;max-width:none!important;margin:12px 0 0!important;font-size:15px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left!important}
+html:root body #app #main .pfc .pfweb{order:5;align-self:flex-start;max-width:100%;margin:10px 0 0!important}
+html:root body #app #main .pfc .act{order:6;display:flex!important;gap:8px;margin:14px 0 0!important;width:100%}
+html:root body #app #main .pfc .act button{flex:1 1 0;min-width:0;height:42px}html:root body #app #main .pfc .act button:first-child{flex:3 1 0}
+html:root body #app #main .pfmenu{top:calc(env(safe-area-inset-top,0px) + 66px)!important;right:12px!important}
+
+html:root body #app nav>button[hidden]{display:none!important}
+html:root body #app nav>button[data-t=me]{display:grid!important;width:auto!important;max-width:none!important;min-width:0!important;padding:0!important;overflow:visible!important;opacity:1!important;visibility:visible!important;flex:1 1 0!important}
+:root #app nav>button.pl2 svg{width:30px!important;height:30px!important;stroke:#000!important}
+
+:root #app nav{display:flex!important;align-items:center;justify-content:space-between;gap:0!important;padding:6px 10px!important}
+:root #app nav>button{order:0!important;flex:1 1 0!important;width:auto!important;min-width:0!important;height:54px;display:grid;place-items:center;align-content:center;gap:2px;background:transparent!important;border:0!important;box-shadow:none!important;font-size:12px;font-weight:700;color:var(--mut)}
+:root #app nav>button.on{color:var(--fg)}
+:root #app nav>button svg{width:24px;height:24px}
+:root #app nav>button.pl2{flex:0 0 62px!important;width:62px!important;height:62px;border-radius:50%!important;background:#fff!important;color:#000!important;font-size:34px;font-weight:400;line-height:1;margin:-18px 4px 0;box-shadow:0 8px 24px #0008!important;display:grid;place-items:center}
+:root #app #tb>#am-top button{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:14px!important;color:var(--mut)!important}
+:root #app #tb>#am-top button.on{color:var(--fg)!important;background:color-mix(in srgb,var(--fg) 12%,transparent)!important}
+
+</style>
+<script id="amlink-final-v5-js">
+(()=>{
+const q=s=>document.querySelector(s),app=q('#app'),nav=q('nav'),tb=q('#tb');
+const S=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';
+const HID='<button data-t="reels" hidden aria-hidden="true" tabindex="-1"></button>';
+const GAME=S('<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10v5M4.5 12.5h5M16 11.5h.01M18.5 14h.01"/>'),ME_=S('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>');
+const NAV='<button data-k="ln" data-t="games">'+GAME+'Game</button><button class="pl2" data-a="plus" aria-label="Create">'+S('<path d="M12 5v14M5 12h14" stroke-width="2.6"/>')+'</button><button data-t="me">'+ME_+'Profile</button>'+HID;
+const RNAV='<button data-k="rn" data-rn="1" data-t="feed">'+S('<path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>')+'Home</button><button data-t="games">'+GAME+'Game</button><button class="pl2" data-a="plus" aria-label="Create">'+S('<path d="M12 5v14M5 12h14" stroke-width="2.6"/>')+'</button><button data-t="alerts">'+S('<path d="M4 4h16v12H9l-5 4z"/>')+'Inbox</button><button data-t="me">'+ME_+'Profile</button>'+HID;
+const fixNav=()=>{const r=app.classList.contains('reels-mode'),k=r?'rn':'ln';if(!nav.querySelector('[data-k="'+k+'"]'))nav.innerHTML=r?RNAV:NAV;mark()};
+const TOP='<div id="am-top"><button data-a="nv" data-t="feed" aria-label="Home">'+S('<path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>')+'</button><button data-a="nv" data-t="alerts" aria-label="Inbox">'+S('<path d="M4 4h16v12H9l-5 4z"/>')+'<b id="nb" hidden></b></button><button data-a="nv" data-t="reels" aria-label="Video">'+S('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 8 6 4-6 4z"/>')+'</button><button data-am="market" aria-label="Marketplace">'+S('<path d="M4 8h16l-1 12H5zM8 8V6a4 4 0 0 1 8 0v2"/>')+'</button></div>';
+const mkTop=()=>{if(tb&&!q('#am-top')){q('#nb')&&q('#nb').remove();tb.insertAdjacentHTML('afterbegin',TOP)}};
+function mark(){let t='feed';try{t=tab}catch(e){}document.querySelectorAll('#am-top [data-t],nav [data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t))}
+const g0=go;go=async function(){const r=await g0.apply(this,arguments);mark();return r};
+mkTop();fixNav();
+new MutationObserver(mkTop).observe(tb,{childList:true});
+new MutationObserver(fixNav).observe(nav,{childList:true});
+new MutationObserver(fixNav).observe(app,{attributes:true,attributeFilter:['class']});
+})();
+</script>
+
+<style id="amlink-v6">
+/* ===== bottom bar: flat, evenly spaced, + exactly centred ===== */
+html:root body #app nav{position:fixed!important;left:0!important;right:0!important;bottom:0!important;width:100%!important;max-width:none!important;margin:0!important;height:auto!important;min-height:0!important;padding:6px clamp(8px,3vw,24px) calc(env(safe-area-inset-bottom,0px) + 4px)!important;border-radius:0!important;border:0!important;border-top:1px solid var(--line)!important;background:var(--bg,#000)!important;box-shadow:none!important;backdrop-filter:none!important;display:grid!important;grid-template-columns:1fr auto 1fr!important;align-items:center;justify-items:center;gap:0!important}
+html:root body #app nav>button{width:100%!important;max-width:120px!important;height:50px!important;margin:0!important;padding:0!important;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:clamp(10px,2.9vw,12px)!important;font-weight:700;line-height:1;color:var(--mut)!important;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important}
+html:root body #app nav>button.on{color:var(--fg)!important}
+html:root body #app nav>button svg{width:clamp(22px,6.4vw,27px)!important;height:clamp(22px,6.4vw,27px)!important;fill:none;stroke:currentColor}
+html:root body #app nav>button.pl2{width:clamp(46px,13vw,54px)!important;max-width:none!important;height:clamp(32px,8.8vw,36px)!important;margin:0 clamp(8px,4vw,20px)!important;border-radius:11px!important;background:#fff!important;color:#000!important;box-shadow:-3px 0 0 #25f4ee,3px 0 0 #fe2c55!important;display:grid!important;place-items:center;transform:none!important;flex:none!important}
+html:root body #app nav>button.pl2 svg{width:22px!important;height:22px!important;stroke:#000!important}
+html:root body #app nav>button[hidden]{display:none!important}
+html:root body #app #main{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))!important}
+html:root body #app.reels-mode #main{padding-bottom:0!important}
+html:root body #app.reels-mode nav{grid-template-columns:1fr 1fr auto 1fr 1fr!important;background:#000!important;border-top:0!important}
+html:root body #app.reels-mode .info{bottom:calc(env(safe-area-inset-bottom,0px) + 84px)!important}
+html:root body #app.reels-mode .rail{bottom:calc(env(safe-area-inset-bottom,0px) + 78px)!important}
+html:root body #app.reels-mode .rbar{bottom:calc(env(safe-area-inset-bottom,0px) + 66px)!important}
+/* ===== camera ===== */
+#cam{position:fixed;inset:0;z-index:260;background:#000;color:#fff;display:flex;flex-direction:column;height:100dvh;padding-top:env(safe-area-inset-top,0px);font-family:inherit}
+#cam .cv{position:relative;flex:1;min-height:0;margin:6px 0 0;border-radius:26px;overflow:hidden;background:#161616}
+#cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#cam video.mir{transform:scaleX(-1)}
+#cam .cx{position:absolute;top:14px;left:14px;width:44px;height:44px}
+#cam button{background:none;border:0;color:#fff;padding:0;font:inherit;cursor:pointer}
+#cam .cx svg,#cam .ctools svg{width:28px;height:28px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 4px #0008)}
+#cam .ctools{position:absolute;top:14px;right:10px;display:flex;flex-direction:column;gap:6px}
+#cam .ctools button{width:48px;height:48px;display:grid;place-items:center;border-radius:50%;position:relative}
+#cam .ctools button.on svg{stroke:#ffd400}
+#cam .ctools small{position:absolute;right:2px;bottom:4px;font-size:10px;font-weight:800;background:#000a;border-radius:6px;padding:1px 4px}
+#cam .cmodes{position:absolute;left:0;right:0;bottom:calc(clamp(64px,18vw,82px) + 38px);display:flex;justify-content:center;gap:clamp(8px,3vw,16px);padding:0 10px;flex-wrap:nowrap}
+#cam .cmodes button{padding:9px clamp(10px,3.4vw,16px);border-radius:999px;font-size:clamp(13px,3.9vw,16px);font-weight:800;color:#ffffffc0;text-shadow:0 1px 5px #0009;white-space:nowrap}
+#cam .cmodes button.on{background:#fff;color:#000;text-shadow:none}
+#cam .cshut{position:absolute;left:0;right:0;bottom:16px;display:grid;place-items:center}
+#cam #cs{--p:0;width:clamp(64px,18vw,82px);height:clamp(64px,18vw,82px);border-radius:50%;display:grid;place-items:center;background:conic-gradient(#fe2c55 calc(var(--p)*1%),#fff 0);padding:4px}
+#cam #cs i{display:block;width:100%;height:100%;border-radius:50%;background:#f4f4f4;border:3px solid #000;box-sizing:border-box;transition:all .15s}
+#cam #cs.rec i{background:#fe2c55;transform:scale(.55);border-radius:14px}
+#cam .cts{position:absolute;top:22px;left:50%;transform:translateX(-50%);font-weight:800;background:#fe2c55;border-radius:8px;padding:3px 10px;display:none}
+#cam .cts.on{display:block}
+#cam #ccd{position:absolute;inset:0;display:none;place-items:center;font-size:110px;font-weight:800;text-shadow:0 4px 30px #000a;pointer-events:none}
+#cam .cmsg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:30px;color:#cfcfcf;font-size:15px;line-height:1.5}
+#cam .cbar{flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:calc(62px + env(safe-area-inset-bottom,0px));padding:0 18px env(safe-area-inset-bottom,0px)}
+#cam .cgal{justify-self:start;width:44px;height:44px;border-radius:10px;border:2px solid #fff;display:grid;place-items:center;background:linear-gradient(135deg,#7ec8ff,#c98b6b);overflow:hidden;cursor:pointer}
+#cam .cgal svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2}
+#cam .cgal input{display:none}
+#cam .ctabs{display:flex;gap:clamp(22px,8vw,40px)}
+#cam .ctabs button{font-size:clamp(14px,4.2vw,17px);font-weight:800;letter-spacing:.3px;color:#8d8d92;text-transform:uppercase}
+#cam .ctabs button.on{color:#fff}
+@media(max-height:620px){#cam .cmodes{bottom:calc(64px + 30px)}}
+</style>
+<script id="amlink-v6-js">
+(()=>{
+const q=s=>document.querySelector(s);
+const I={x:'<svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg>',flip:'<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></svg>',flash:'<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',timer:'<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg>',gal:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>'};
+let C=null;
+function stop(){if(!C)return;try{C.rec&&C.rec.state!='inactive'&&(C.rec.onstop=null,C.rec.stop())}catch(e){}clearInterval(C.tm);C.s&&C.s.getTracks().forEach(t=>t.stop());q('#cam')?.remove();C=null}
+function finish(files,kind){stop();openStu(kind);if(files&&files.length)stuFiles(files)}
+async function start(){
+  if(!C)return;const v=q('#camv');
+  try{C.s&&C.s.getTracks().forEach(t=>t.stop());
+    C.s=await navigator.mediaDevices.getUserMedia({video:{facingMode:C.fm,width:{ideal:1280},height:{ideal:1920}},audio:true}).catch(()=>navigator.mediaDevices.getUserMedia({video:{facingMode:C.fm},audio:false}));
+    v.srcObject=C.s;v.classList.toggle('mir',C.fm=='user');q('#cmsg')?.remove()}
+  catch(e){const m=q('#cmsg');if(!m)q('#cam .cv').insertAdjacentHTML('beforeend','<div class="cmsg" id="cmsg">Camera is not available.<br>Allow camera access, or choose a file from your gallery.</div>')}
+}
+function modes(){const k=C.kind,list=k=='reel'?['15s','60s']:['PHOTO','15s','60s','TEXT'];if(!list.includes(C.mode))C.mode=list[0];
+  q('#cmodes').innerHTML=list.map(m=>'<button data-m="'+m+'" class="'+(m==C.mode?'on':'')+'">'+m+'</button>').join('');
+  q('#ctabs').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.k==C.kind))}
+function toBlob(){const v=q('#camv'),c=document.createElement('canvas');c.width=v.videoWidth||720;c.height=v.videoHeight||1280;const x=c.getContext('2d');if(C.fm=='user'){x.translate(c.width,0);x.scale(-1,1)}x.drawImage(v,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.92))}
+async function shoot(){
+  if(!C)return;
+  if(C.mode=='TEXT')return finish([],'post');
+  if(C.rec&&C.rec.state=='recording'){C.rec.stop();return}
+  if(!C.s){toast('Camera is not available');return}
+  if(C.timer){await countdown(C.timer);if(!C)return}
+  if(C.mode=='PHOTO'){const b=await toBlob();return finish([new File([b],'photo.jpg',{type:'image/jpeg'})],C.kind)}
+  const max=C.mode=='60s'?60:15,types=['video/webm;codecs=vp8,opus','video/webm','video/mp4'],mt=types.find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t));
+  if(!mt){toast('Recording is not supported on this browser');return}
+  const ch=[];C.rec=new MediaRecorder(C.s,{mimeType:mt,videoBitsPerSecond:1800000});
+  C.rec.ondataavailable=e=>e.data.size&&ch.push(e.data);
+  C.rec.onstop=()=>{const t=mt.split(';')[0],f=new File(ch,'clip.'+(t.includes('mp4')?'mp4':'webm'),{type:t});finish([f],C.kind=='post'?'post':'reel')};
+  C.rec.start(500);const t0=Date.now(),cs=q('#cs'),ts=q('.cts');cs.classList.add('rec');ts.classList.add('on');q('#cmodes').style.visibility='hidden';
+  C.tm=setInterval(()=>{const e=(Date.now()-t0)/1000;cs.style.setProperty('--p',Math.min(100,e/max*100));ts.textContent=Math.floor(e/60)+':'+String(Math.floor(e%60)).padStart(2,'0');if(e>=max&&C.rec.state=='recording')C.rec.stop()},200)}
+function countdown(n){return new Promise(r=>{const d=q('#ccd');d.style.display='grid';let i=n;d.textContent=i;const t=setInterval(()=>{i--;if(!C||i<=0){clearInterval(t);d.style.display='none';r()}else d.textContent=i},1000)})}
+window.openCam=function(kind){
+  stop();closeM&&closeM();
+  const o=document.createElement('div');o.id='cam';
+  o.innerHTML='<div class="cv"><video id="camv" playsinline muted autoplay></video><button class="cx" data-c="x" aria-label="Close">'+I.x+'</button><div class="ctools"><button data-c="flip" aria-label="Flip camera">'+I.flip+'</button><button data-c="flash" aria-label="Flash">'+I.flash+'</button><button data-c="timer" aria-label="Timer">'+I.timer+'<small hidden></small></button></div><div class="cts">0:00</div><div id="ccd"></div><div class="cmodes" id="cmodes"></div><div class="cshut"><button id="cs" data-c="shoot" aria-label="Capture"><i></i></button></div></div><div class="cbar"><label class="cgal" aria-label="Gallery">'+I.gal+'<input type="file" id="cgi" accept="image/*,video/*" multiple></label><div class="ctabs" id="ctabs"><button data-k="post">Post</button><button data-k="reel">Reel</button></div><span></span></div>';
+  document.body.appendChild(o);C={kind:kind||'post',mode:'PHOTO',fm:'environment',timer:0,flash:false};
+  modes();start();
+  q('#cgi').onchange=e=>{const fs=[...e.target.files];if(fs.length)finish(fs,C.kind=='reel'||(fs[0].type.startsWith('video/')&&C.kind=='reel')?'reel':'post')};
+  o.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!C)return;
+    if(b.dataset.c=='x')stop();
+    else if(b.dataset.c=='flip'){C.fm=C.fm=='user'?'environment':'user';start()}
+    else if(b.dataset.c=='flash'){const tr=C.s&&C.s.getVideoTracks()[0];try{C.flash=!C.flash;await tr.applyConstraints({advanced:[{torch:C.flash}]});b.classList.toggle('on',C.flash)}catch(x){C.flash=false;toast('Flash is not available on this camera')}}
+    else if(b.dataset.c=='timer'){C.timer=C.timer==0?3:C.timer==3?10:0;const s=b.querySelector('small');s.hidden=!C.timer;s.textContent=C.timer+'s';b.classList.toggle('on',!!C.timer)}
+    else if(b.dataset.c=='shoot')shoot();
+    else if(b.dataset.m){C.mode=b.dataset.m;modes()}
+    else if(b.dataset.k){C.kind=b.dataset.k;modes()}})};
+// the + button opens the camera instead of the old menu
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a="plus"]');if(b){e.stopImmediatePropagation();e.preventDefault();openCam('post')}},true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&C&&!(C.rec&&C.rec.state=='recording'))stop()});
+})();
+</script>
+<style id="amlink-v6b">
+html:root body #app nav>button.pl2{width:clamp(48px,14vw,58px)!important;height:clamp(34px,9.6vw,40px)!important;border-radius:12px!important;box-shadow:-5px 0 0 #25f4ee,5px 0 0 #fe2c55!important;margin:0 clamp(12px,5vw,24px)!important}
+html:root body #app nav>button.pl2 svg{width:24px!important;height:24px!important}
+html:root body #app nav>button.pl2 svg path{stroke-width:3!important}
+html:root body #app.reels-mode nav>button.pl2{box-shadow:-5px 0 0 #25f4ee,5px 0 0 #fe2c55!important}
+</style>
+<style id="amlink-v6c">
+html:root body #app nav>button.pl2,html:root body #app.reels-mode nav>button.pl2{width:clamp(46px,13vw,54px)!important;height:clamp(46px,13vw,54px)!important;border-radius:0!important;background:#e5252a!important;color:#fff!important;box-shadow:none!important;clip-path:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%);margin:0 clamp(10px,4vw,20px)!important;display:grid!important;place-items:center}
+html:root body #app nav>button.pl2 svg{width:26px!important;height:26px!important;stroke:#fff!important}
+html:root body #app nav>button.pl2 svg path{stroke-width:3.2!important}
+</style>
