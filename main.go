@@ -41,6 +41,7 @@ type User struct {
 	DOB                           string
 	Agreed                        int64
 	Bio                           string
+	Website                       string
 	Saved                         []string
 	Avatar, Cover                 string
 	Blocked                       []string
@@ -1095,7 +1096,7 @@ func main() {
 				}
 			}
 		}
-		js(w, map[string]any{"U": uv(id), "Name": o.Name, "Bio": o.Bio, "Following": len(o.Following), "Followers": fol, "Likes": lk, "Posts": ps, "IsMe": id == u.ID, "Cover": o.Cover, "Blocked": has(u.Blocked, id)})
+		js(w, map[string]any{"U": uv(id), "Name": o.Name, "Bio": o.Bio, "Website": o.Website, "Following": len(o.Following), "Followers": fol, "Likes": lk, "Posts": ps, "IsMe": id == u.ID, "Cover": o.Cover, "Blocked": has(u.Blocked, id)})
 	})
 	api("bio", func(u *User, w http.ResponseWriter, r *http.Request) {
 		bd := in(r)
@@ -1108,6 +1109,17 @@ func main() {
 			u.Name = n
 		}
 		u.Bio = b
+		if wv, ok := bd["website"]; ok {
+			wv = strings.TrimSpace(wv)
+			if wv != "" && !strings.HasPrefix(wv, "http://") && !strings.HasPrefix(wv, "https://") {
+				wv = "https://" + wv
+			}
+			if rn(wv) > 120 || strings.ContainsAny(wv, " <>\"'`") {
+				fail(w, 400, "That website link is not valid")
+				return
+			}
+			u.Website = wv
+		}
 		if v, k := bd["avatar"]; k && okMedia(v) {
 			u.Avatar = v
 		}
