@@ -8363,7 +8363,12 @@ const q=s=>document.querySelector(s);
 const I={x:'<svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg>',flip:'<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></svg>',flash:'<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',timer:'<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg>',gal:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>'};
 let C=null;
 function stop(){if(!C)return;try{C.rec&&C.rec.state!='inactive'&&(C.rec.onstop=null,C.rec.stop())}catch(e){}clearInterval(C.tm);C.s&&C.s.getTracks().forEach(t=>t.stop());q('#cam')?.remove();C=null}
-function finish(files,kind){stop();openStu(kind);if(files&&files.length)stuFiles(files)}
+function finish(files,kind){stop();
+  try{kind=='reel'?reelNew():newPost()}catch(e){toast('Could not open the post screen');return}
+  if(!files||!files.length)return;
+  let n=0;const t=setInterval(()=>{const el=q('#stf');
+    if(el){clearInterval(t);try{const dt=new DataTransfer();files.forEach(f=>dt.items.add(f));el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true}))}catch(e){toast('Could not attach your file')}}
+    else if(++n>40)clearInterval(t)},50)}
 async function start(){
   if(!C)return;const v=q('#camv');
   try{C.s&&C.s.getTracks().forEach(t=>t.stop());
@@ -8440,14 +8445,16 @@ if(!top)return;
 const S=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';
 // new top bar: [logo / back] Home Inbox Video Market Bell Menu
 top.innerHTML=
-'<button class="amlogo" data-a="nv" data-t="feed" aria-label="Amlink"><svg viewBox="0 0 24 24"><path d="M12 3 3 21h4l1.6-4h6.8L17 21h4zM9.9 13.5 12 8.2l2.1 5.3z"/></svg></button>'+
-'<button class="ambk" data-am-back="1" aria-label="Back" hidden>'+S('<path d="M15 5l-7 7 7 7"/>')+'</button>'+
-'<button data-a="nv" data-t="feed" aria-label="Home">'+S('<path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>')+'</button>'+
+'<div class="am-r1"><button class="ambk" data-am-back="1" aria-label="Back" hidden>'+S('<path d="M15 5l-7 7 7 7"/>')+'</button>'+
+'<button class="amlogo" data-a="nv" data-t="feed" aria-label="Amlink"><svg viewBox="0 0 24 24"><path d="M12 3 3 21h4l1.6-4h6.8L17 21h4zM9.9 13.5 12 8.2l2.1 5.3z"/></svg><span>Amlink</span></button><i class="am-sp"></i>'+
+'<button data-a="xp" aria-label="Search">'+S('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>')+'</button>'+
+'<button class="am-compose" data-a="nv" data-t="people" aria-label="New message" hidden>'+S('<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>')+'</button>'+
+'<button class="am-bell" data-a="nv" data-t="alerts" aria-label="Notifications">'+S('<path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>')+'<b id="nb" hidden></b></button>'+
+'<button class="am-menu" data-a="dr" aria-label="Menu">'+S('<path d="M4 7h16M4 12h16M4 17h16"/>')+'</button></div>'+
+'<div class="am-r2"><button data-a="nv" data-t="feed" aria-label="Home">'+S('<path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>')+'</button>'+
 '<button data-a="nv" data-t="alerts" aria-label="Messages">'+S('<path d="M4 4h16v12H9l-5 4z"/>')+'</button>'+
 '<button data-a="nv" data-t="reels" aria-label="Video">'+S('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 8 6 4-6 4z"/>')+'</button>'+
-'<button data-am="market" aria-label="Marketplace">'+S('<path d="M4 8h16l-1 12H5zM8 8V6a4 4 0 0 1 8 0v2"/>')+'</button>'+
-'<button data-a="nv" data-t="alerts" aria-label="Notifications">'+S('<path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>')+'<b id="nb" hidden></b></button>'+
-'<button data-a="dr" aria-label="Menu">'+S('<path d="M4 7h16M4 12h16M4 17h16"/>')+'</button>';
+'<button data-am="market" aria-label="Marketplace">'+S('<path d="M4 8h16l-1 12H5zM8 8V6a4 4 0 0 1 8 0v2"/>')+'</button></div>';
 // ---- back stack ----
 const stack=[];let cur=null,ub=false,bk=false;
 document.addEventListener('click',e=>{ub=true;setTimeout(()=>ub=false,0);
@@ -8464,7 +8471,7 @@ function wrap(n){const o=window[n];if(typeof o!=='function'||o.__w)return;
 ['go','opf','chat','gopen','bopen','explore','cmo','hub','market','amPage','shooter'].forEach(wrap);
 function sync(){let t='feed';try{t=tab}catch(e){}
   const deep=stack.length>0||t!=='feed';
-  top.querySelector('.ambk').hidden=!deep;top.querySelector('.amlogo').hidden=deep;
+  top.querySelector('.ambk').hidden=!deep;app.classList.toggle('am-msgs',!!main.querySelector('.nz-title'));main.querySelectorAll('.nz-right time:not([data-f])').forEach(t=>{t.dataset.f=1;const x=t.textContent.trim();if(x==='1d')t.textContent='Yesterday';else if(/^\d+d$/.test(x))t.textContent=x.slice(0,-1)+' days ago'});
   top.querySelectorAll('[data-t]:not(.amlogo)').forEach(b=>b.classList.toggle('on',b.dataset.t===t))}
 function goBack(){
   if(q('#stu')&&typeof stuClose=='function'){stuClose();return}
@@ -8511,3 +8518,82 @@ html:root body #app #main .pfmenu{display:none!important}
 html:root body #app nav>button svg,html:root body #app nav>button.on svg{fill:none!important}
 html:root body #app nav::before,html:root body #app nav::after,html:root body #app nav>button::before,html:root body #app nav>button::after{display:none!important;content:none!important}
 </style>
+
+<style id="amlink-v9">
+html:root body #app #tb>#am-top{display:block!important;height:auto!important;padding:0!important}
+html:root body #app #tb>#am-top .am-r1{display:flex;align-items:center;height:50px;gap:2px;padding:0 4px 0 8px}
+html:root body #app #tb>#am-top .am-r2{display:grid;grid-template-columns:repeat(4,1fr);height:46px;align-items:center}
+html:root body #app #tb>#am-top .am-sp{flex:1}
+html:root body #app #tb>#am-top .am-r1 button{position:relative;flex:none;width:42px;height:42px;display:grid;place-items:center;background:transparent!important;border:0!important;border-radius:12px!important;color:var(--fg)!important}
+html:root body #app #tb>#am-top .am-r1 button svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+html:root body #app #tb>#am-top .am-r1 .amlogo{width:auto;display:flex;align-items:center;gap:9px;padding:0 6px 0 2px;font-size:23px;font-weight:700;letter-spacing:-.4px}
+html:root body #app #tb>#am-top .am-r1 .amlogo svg{width:30px;height:30px;fill:currentColor;stroke:none}
+html:root body #app #tb>#am-top .am-r1 .ambk{width:36px;margin-right:-4px}
+html:root body #app #tb>#am-top .am-r1 [hidden]{display:none!important}
+html:root body #app #tb>#am-top .am-r1 button.on::after{display:none!important}
+html:root body #app #tb>#am-top .am-r1 .am-compose{display:none!important}
+html:root body #app #tb>#am-top .am-r1 b{top:4px;left:calc(50% + 2px)!important}
+html:root body #app.am-msgs #tb>#am-top .am-r2,html:root body #app.am-msgs #tb>#am-top .am-r1 .am-bell,html:root body #app.am-msgs #tb>#am-top .am-r1 .am-menu{display:none!important}
+html:root body #app.am-msgs #tb>#am-top .am-r1 .am-compose{display:grid!important}
+html:root body #app #main .nz-title{font-size:30px!important;line-height:1.1;margin:8px 16px 12px!important}
+html:root body #app #main .nz-chips{display:flex;gap:10px;padding:0 16px 10px;overflow-x:auto;scrollbar-width:none}
+html:root body #app #main .nz-chips button{flex:none;height:38px;padding:0 20px!important;font-size:15px!important;font-weight:600;border-radius:999px!important}
+html:root body #app #main .nz-list{padding:0 0 8px}
+html:root body #app #main .nz-row{display:flex!important;align-items:center;gap:12px;padding:10px 16px!important;width:100%;box-sizing:border-box}
+html:root body #app #main .nz-row .av{width:54px!important;height:54px!important;flex:none;font-size:18px!important}
+html:root body #app #main .nz-mid{flex:1 1 auto;min-width:0}
+html:root body #app #main .nz-mid b{display:block;font-size:16.5px!important;font-weight:700;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html:root body #app #main .nz-mid span{display:block;font-size:14px!important;color:#a9a9b1;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html:root body #app #main .nz-right{flex:none;display:grid;justify-items:end;align-content:center;gap:5px;min-width:64px}
+html:root body #app #main .nz-right time{font-size:12.5px!important;color:#d6d6dc;white-space:nowrap}
+html:root body #app #main .nz-badge{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#fff;color:#000;font-size:11.5px;font-weight:800;display:grid;place-items:center;box-sizing:border-box}
+html:root body #app #main .nz-cam{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:14px;background:#16161a;border:1px solid #ffffff12;color:#fff;padding:0}
+html:root body #app #main .nz-cam svg{width:22px;height:22px}
+</style>
+
+<style id="amlink-v10">
+html:root body #app.am-notifs #tb>#am-top .am-r1 .am-compose{display:none!important}
+html:root body #app #main .nz-title+.empty,html:root body #app #main .am-none{text-align:center;padding:36px 20px;color:#a9a9b1;font-size:15px}
+html:root body #app #main [hidden]{display:none!important}
+html:root body #app #main .nz-row:not(:has(.nz-cam)) .nz-mid span{white-space:normal}
+html:root body #app #main .nz-new{background:#ffffff0d}
+html:root body #app #main .nz-title{padding:0!important;margin:8px 16px 12px!important}
+html:root body #app #main .am-nbar button{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:8px!important;height:auto!important;min-width:0!important}
+
+html:root body #app #main .am-nbar{display:flex;justify-content:space-between;align-items:center;padding:0 16px 6px;font-size:13.5px;color:#a9a9b1}
+html:root body #app #main .am-nbar button{font-size:13.5px;font-weight:600;color:#fff;padding:6px 0}
+</style>
+<script id="amlink-v10-js">
+(()=>{
+const q=s=>document.querySelector(s),app=q('#app'),main=q('#main'),top=q('#am-top');
+if(!top||!main)return;
+let view='msgs';
+const bell=top.querySelector('.am-bell'),msg=top.querySelector('.am-r2 [data-t="alerts"]');
+if(bell)bell.dataset.view='notifs';if(msg)msg.dataset.view='msgs';
+document.addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(b)view=b.dataset.view;
+  else if(e.target.closest('[data-t="alerts"]'))view='msgs'},true);
+const when=x=>x==='1d'?'Yesterday':/^\d+d$/.test(x)?x.slice(0,-1)+' days ago':x;
+function notifs(){
+  let L=[];try{L=Array.isArray(NL)?NL:[]}catch(e){}
+  const unread=L.filter(x=>x.New).length;
+  const rows=L.map((x,n)=>'<div class="nz-row'+(x.New?' nz-new':'')+'" data-a="nrow" data-n="'+n+'" style="cursor:pointer">'+AV(x.U)+'<div class="nz-mid"><b>'+nm(x.U)+'</b><span>'+(TXT[x.Type]||'')+'</span></div><div class="nz-right"><time>'+when(String(ago(x.TS)))+'</time></div></div>').join('');
+  main.innerHTML='<h1 class="nz-title" data-v="n">Notifications</h1>'+(L.length?'<div class="am-nbar"><span>'+(unread?unread+' new':'All caught up')+'</span><button data-a="ncl">Clear all</button></div>':'')+'<div class="nz-list">'+(rows||'<p class="am-none">No notifications yet.</p>')+'</div>'}
+function apply(){
+  const t=main.querySelector('.nz-title');
+  if(!t){app.classList.remove('am-notifs');return}
+  if(!t.dataset.v){
+    if(view==='notifs'){notifs();app.classList.add('am-notifs');return}
+    t.dataset.v='m';
+    const act=[...main.querySelectorAll('.nz-sub')].find(x=>/activity/i.test(x.textContent)),list=act&&act.nextElementSibling;
+    act&&(act.hidden=true);list&&(list.hidden=true)}
+  app.classList.toggle('am-notifs',t.dataset.v==='n')}
+function sync2(){
+  const home=!!main.querySelector('.atb,.comp');
+  let t='feed';try{t=tab}catch(e){}
+  const bk=top.querySelector('.ambk');if(bk&&!home)bk.hidden=false;
+  const hb=top.querySelector('.am-r2 [data-t="feed"]');if(hb&&!home&&t==='feed')hb.classList.remove('on');
+  const mk=top.querySelector('[data-am="market"]'),hd=main.querySelector('h1,h2,.ch2 b,.am-title');
+  if(mk)mk.classList.toggle('on',!home&&/marketplace/i.test(hd?hd.textContent:''))}
+new MutationObserver(()=>{apply();sync2();setTimeout(sync2,120);setTimeout(sync2,450)}).observe(main,{childList:true});apply();sync2();
+})();
+</script>
