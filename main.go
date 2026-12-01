@@ -114,6 +114,9 @@ type State struct {
 	X13      Ext13
 	X14      Ext14
 	X15      Ext15
+	X16      Ext16
+	X17      Ext17
+	X18      Ext18
 	Users    map[string]*User
 	Posts    []*Post
 	Msgs     []Msg
@@ -1440,6 +1443,18 @@ func main() {
 
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
+		switch p {
+		case "/icon-192.png", "/icon-512.png", "/icon-maskable.png", "/apple-touch-icon.png":
+			w.Header().Set("Cache-Control", "public, max-age=604800")
+			http.ServeFile(w, r, p[1:])
+			return
+		case "/privacy", "/terms":
+			http.ServeFile(w, r, p[1:]+".html")
+			return
+		case "/.well-known/assetlinks.json":
+			http.ServeFile(w, r, "assetlinks.json")
+			return
+		}
 		if strings.HasPrefix(p, "/google") && strings.HasSuffix(p, ".html") && !strings.Contains(p[1:], "/") {
 			http.ServeFile(w, r, p[1:])
 			return
@@ -1458,7 +1473,26 @@ func main() {
 	if port == "" {
 		port = "8080"
 	}
-	(&http.Server{Addr: ":" + port, Handler: edge(modMW(http.DefaultServeMux)), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).ListenAndServe()
+	(&http.Server{Addr: ":" + port, Handler: cors(edge(modMW(http.DefaultServeMux))), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}).ListenAndServe()
+}
+
+// cors lets the Android/iPhone app (which runs from its own local address) call this server
+func cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		o := r.Header.Get("Origin")
+		if o == "https://localhost" || o == "capacitor://localhost" || o == "http://localhost" {
+			h := w.Header()
+			h.Set("Access-Control-Allow-Origin", o)
+			h.Set("Vary", "Origin")
+			h.Set("Access-Control-Allow-Headers", "Content-Type, X-Token")
+			h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			if r.Method == "OPTIONS" {
+				w.WriteHeader(204)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // ---------- v4 additions ----------
@@ -1552,7 +1586,7 @@ func priv(v, o *User) bool {
 
 var xfiles = map[string][2]string{
 	"/sw.js":         {"text/javascript", swJS},
-	"/manifest.json": {"application/manifest+json", `{"name":"Amlink","short_name":"Amlink","start_url":"/","scope":"/","display":"standalone","background_color":"#000000","theme_color":"#000000","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}`},
+	"/manifest.json": {"application/manifest+json", `{"name":"Amlink","short_name":"Amlink","start_url":"/","scope":"/","display":"standalone","background_color":"#000000","theme_color":"#000000","id":"/","lang":"en","description":"Connect, create, discover and grow.","categories":["social"],"orientation":"portrait","icons":[{"src":"/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"/icon-maskable.png","sizes":"512x512","type":"image/png","purpose":"maskable"},{"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}`},
 	"/icon.svg":      {"image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd978"/><stop offset=".35" stop-color="#8fe3ff"/><stop offset=".7" stop-color="#e3a6ff"/><stop offset="1" stop-color="#ffd978"/></linearGradient></defs><rect width="512" height="512" fill="#000"/><text x="256" y="350" font-family="Arial,sans-serif" font-size="300" font-weight="700" text-anchor="middle" fill="url(#g)">A</text></svg>`},
 }
 
@@ -2290,6 +2324,8 @@ func purgeMore(id string) {
 	purgeX5(id)
 	purgeX7(id)
 	purgeX8(id)
+	purgeX16(id)
+	purgeX17(id)
 	e := x()
 	var files []string
 	if u := S.Users[id]; u != nil {
@@ -12403,4 +12439,935 @@ func extraCC() {
 		data := map[string]any{"RestBytes": len(rest), "MarshalMs": ms, "Users": len(S.Users), "Posts": len(S.Posts), "Msgs": len(S.Msgs), "ActEntries": actN, "DB": env("DATABASE_URL") != ""}
 		js(w, map[string]any{"Maint": e.Maint, "Msg": e.MaintMsg, "Beta": x14().Beta, "BetaCap": x14().BetaCap, "Users": len(S.Users), "Data": data})
 	})
+}
+
+// =====================================================================
+// AMLINK CITY + AMLINK SKY LEGENDS  (additive module; nothing above is changed
+// except one new State field, X18, and its use here)
+//
+// City rooms live in memory only: positions are never written to the database and
+// never call save(), so 10 players moving 5 times a second cost the database nothing.
+// Avatar, apartment and owned items ARE saved (small, written only on change).
+// Hot endpoints take acMu, not the global mu, and are not subject to the 150/min limit
+// of api(); they carry their own limits. Lock order is always mu then acMu.
+// =====================================================================
+
+type CityItem struct {
+	ID  string  `json:"id"`
+	X   float64 `json:"x"`
+	Z   float64 `json:"z"`
+	Rot int     `json:"rot"`
+}
+type CityTx struct {
+	ID    string `json:"id"`
+	Item  string `json:"item"`
+	Price int    `json:"price"`
+	TS    int64  `json:"ts"`
+}
+type CityProf struct {
+	Look  [5]int     `json:"look"` // skin, hair, top, bottom, accessory
+	Owned []string   `json:"owned"`
+	Wall  int        `json:"wall"`
+	Floor int        `json:"floor"`
+	Items []CityItem `json:"items"`
+	Open  bool       `json:"open"` // friends (mutual follow) may visit the apartment
+	Tx    []CityTx   `json:"tx"`
+}
+type CityReport struct {
+	ID     string `json:"id"`
+	By     string `json:"by"`
+	Target string `json:"target"`
+	Reason string `json:"reason"`
+	TS     int64  `json:"ts"`
+}
+type SkyProf struct {
+	XP    int            `json:"xp"`
+	Clear map[string]int `json:"clear"`
+	Best  map[string]int `json:"best"` // fastest clear in seconds
+	Paid  map[string]int `json:"paid"` // UTC day -> rewarded repeatable runs
+}
+type Ext18 struct {
+	City    map[string]*CityProf `json:"city"`
+	Sky     map[string]*SkyProf  `json:"sky"`
+	Reports []*CityReport        `json:"cityReports"`
+}
+
+func x18() *Ext18 {
+	e := &S.X18
+	if e.City == nil {
+		e.City = map[string]*CityProf{}
+	}
+	if e.Sky == nil {
+		e.Sky = map[string]*SkyProf{}
+	}
+	return e
+}
+
+// ---------- catalog (the server is the only authority on what exists and what it costs) ----------
+var (
+	acTopP   = [10]int{0, 0, 0, 0, 0, 150, 200, 250, 300, 400}
+	acHairP  = [8]int{0, 0, 0, 0, 0, 120, 180, 260}
+	acAccP   = [7]int{0, 0, 0, 150, 220, 300, 380}
+	acWallP  = [6]int{0, 0, 80, 120, 160, 220}
+	acFloorP = [6]int{0, 0, 80, 120, 160, 220}
+	acFurP   = map[string]int{"sofa": 0, "bed": 0, "lamp": 0, "table": 60, "plant": 40, "tv": 250, "rug": 80, "shelf": 120, "piano": 400}
+)
+
+// acPrice returns the Ran Coin price of an item id such as "top:7" or "fur:tv", and whether the id exists.
+func acPrice(id string) (int, bool) {
+	k, v, found := strings.Cut(id, ":")
+	if !found {
+		return 0, false
+	}
+	n, err := strconv.Atoi(v)
+	switch k {
+	case "skin", "bottom":
+		if err == nil && n >= 0 && n < 6 {
+			return 0, true
+		}
+	case "top":
+		if err == nil && n >= 0 && n < len(acTopP) {
+			return acTopP[n], true
+		}
+	case "hair":
+		if err == nil && n >= 0 && n < len(acHairP) {
+			return acHairP[n], true
+		}
+	case "acc":
+		if err == nil && n >= 0 && n < len(acAccP) {
+			return acAccP[n], true
+		}
+	case "wall":
+		if err == nil && n >= 0 && n < len(acWallP) {
+			return acWallP[n], true
+		}
+	case "floor":
+		if err == nil && n >= 0 && n < len(acFloorP) {
+			return acFloorP[n], true
+		}
+	case "fur":
+		if p, ok := acFurP[v]; ok {
+			return p, true
+		}
+	}
+	return 0, false
+}
+
+// acOwns: free items are always owned; priced items need a purchase record.
+func acOwns(p *CityProf, id string) bool {
+	price, ok := acPrice(id)
+	return ok && (price == 0 || has(p.Owned, id))
+}
+
+var acLookKinds = [5]string{"skin", "hair", "top", "bottom", "acc"}
+
+// acProf returns the saved profile, creating the starter avatar and starter apartment. Call with mu held.
+func acProf(id string) *CityProf {
+	e := x18()
+	p := e.City[id]
+	if p == nil {
+		p = &CityProf{Look: [5]int{1, 1, 0, 0, 0}, Items: []CityItem{{"fur:sofa", -3, -3, 0}, {"fur:bed", 3, -3, 0}}}
+		e.City[id] = p
+	}
+	return p
+}
+
+// ---------- auth shared by the high-frequency endpoints ----------
+type acWho struct {
+	ID, Name string
+	Admin    bool
+	Blocked  []string
+	Follow   []string
+}
+
+func acAuth(w http.ResponseWriter, r *http.Request) *acWho {
+	mu.Lock()
+	defer mu.Unlock()
+	tok := r.Header.Get("X-Token")
+	u := S.Users[S.Sess[tok]]
+	if u == nil {
+		fail(w, 401, "Please log in")
+		return nil
+	}
+	if ts, k := S.SessTS[tok]; k && now()-ts > 2592000 {
+		fail(w, 401, "Session expired")
+		return nil
+	}
+	if u.Banned {
+		fail(w, 403, "This account is banned")
+		return nil
+	}
+	u.Seen = now()
+	name := u.Username
+	if name == "" {
+		name = "Player" // never fall back to a real name or email
+	}
+	return &acWho{ID: u.ID, Name: name, Admin: u.Admin, Blocked: append([]string(nil), u.Blocked...), Follow: append([]string(nil), u.Following...)}
+}
+func acBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	if r.Method != "POST" {
+		fail(w, 405, "POST only")
+		return false
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(v) != nil {
+		fail(w, 400, "Bad request")
+		return false
+	}
+	return true
+}
+func acClamp(v, lo, hi float64) float64 {
+	if v != v || math.IsInf(v, 0) {
+		return 0
+	}
+	return math.Max(lo, math.Min(hi, v))
+}
+func acR2(v float64) float64 { return math.Round(v*100) / 100 }
+
+// ---------- live rooms (memory only) ----------
+const acCap = 10
+
+type acPlayer struct {
+	ID, Name, Zone         string
+	X, Z, R                float64
+	A, Emote, Say          int
+	EAt, SAt               int64 // ms
+	Last, LastEmote, LastS int64 // ms
+	Seen                   int64 // seconds
+	Look                   [5]int
+	Blocked                []string
+}
+type acRoom struct {
+	ID string
+	P  map[string]*acPlayer
+}
+
+var (
+	acMu     sync.Mutex
+	acRooms  = map[string]*acRoom{}
+	acWhere  = map[string]string{} // user id -> room id
+	acLastRp = map[string]int64{}  // user id -> last report time (guarded by mu)
+)
+
+// door positions outside; a player must be near one to go in
+var acDoors = map[string][2]float64{"mall": {-34, -13}, "cafe": {30, -15}, "show": {36, 17}, "apt": {0, -36}}
+
+func acHalf(zone string) float64 {
+	switch {
+	case zone == "out":
+		return 60
+	case strings.HasPrefix(zone, "apt:"):
+		return 7
+	}
+	return 14
+}
+func acLeaveLocked(id string) {
+	if rid, ok := acWhere[id]; ok {
+		if rm := acRooms[rid]; rm != nil {
+			delete(rm.P, id)
+			if len(rm.P) == 0 {
+				delete(acRooms, rid)
+			}
+		}
+		delete(acWhere, id)
+	}
+}
+func acCode(s string) (string, bool) {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	if s == "" {
+		return "", true
+	}
+	o := make([]byte, 0, 8)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			o = append(o, c)
+		}
+	}
+	if len(o) < 3 || len(o) > 8 {
+		return "", false
+	}
+	return string(o), true
+}
+
+func acJoinH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		Code string `json:"code"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	code, okc := acCode(b.Code)
+	if !okc {
+		fail(w, 400, "A room code is 3 to 8 letters or numbers")
+		return
+	}
+	mu.Lock()
+	look := acProf(who.ID).Look
+	mu.Unlock()
+	acMu.Lock()
+	defer acMu.Unlock()
+	acLeaveLocked(who.ID)
+	var rm *acRoom
+	if code != "" {
+		rid := "c:" + code
+		rm = acRooms[rid]
+		if rm == nil {
+			rm = &acRoom{ID: rid, P: map[string]*acPlayer{}}
+			acRooms[rid] = rm
+		}
+	} else {
+		ids := []string{}
+		for id := range acRooms {
+			if strings.HasPrefix(id, "p:") {
+				ids = append(ids, id)
+			}
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			if len(acRooms[id].P) < acCap {
+				rm = acRooms[id]
+				break
+			}
+		}
+		if rm == nil {
+			n := 1
+			for acRooms["p:"+strconv.Itoa(n)] != nil {
+				n++
+			}
+			rm = &acRoom{ID: "p:" + strconv.Itoa(n), P: map[string]*acPlayer{}}
+			acRooms[rm.ID] = rm
+		}
+	}
+	if len(rm.P) >= acCap {
+		fail(w, 409, "This room is full (10 players)")
+		return
+	}
+	k := len(rm.P)
+	p := &acPlayer{ID: who.ID, Name: who.Name, Zone: "out", X: float64(k%5-2) * 2, Z: 8 + float64(k/5)*2, Emote: -1, Say: -1, Last: time.Now().UnixMilli(), Seen: now(), Look: look, Blocked: who.Blocked}
+	rm.P[who.ID] = p
+	acWhere[who.ID] = rm.ID
+	js(w, map[string]any{"room": rm.ID, "code": code, "cap": acCap, "me": who.ID, "x": p.X, "z": p.Z, "zone": p.Zone, "n": len(rm.P)})
+}
+
+type acOut struct {
+	ID string  `json:"id"`
+	N  string  `json:"n"`
+	X  float64 `json:"x"`
+	Z  float64 `json:"z"`
+	R  float64 `json:"r"`
+	A  int     `json:"a"`
+	E  int     `json:"e"`
+	S  int     `json:"s"`
+	L  [5]int  `json:"l"`
+}
+
+func acSyncH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		X float64 `json:"x"`
+		Z float64 `json:"z"`
+		R float64 `json:"r"`
+		A int     `json:"a"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	acMu.Lock()
+	defer acMu.Unlock()
+	rm := acRooms[acWhere[who.ID]]
+	var me *acPlayer
+	if rm != nil {
+		me = rm.P[who.ID]
+	}
+	if me == nil {
+		fail(w, 404, "Join the city first")
+		return
+	}
+	ms := time.Now().UnixMilli()
+	var fix map[string]float64
+	if ms-me.Last >= 90 { // at most ~11 applied updates per second
+		dt := math.Min(float64(ms-me.Last)/1000, 2)
+		lim := acHalf(me.Zone)
+		x, z := acClamp(b.X, -lim, lim), acClamp(b.Z, -lim, lim)
+		if math.Hypot(x-me.X, z-me.Z) > 9.5*dt+1.5 { // faster than the game allows: snap back
+			fix = map[string]float64{"x": me.X, "z": me.Z}
+		} else {
+			me.X, me.Z, me.R = x, z, acClamp(b.R, -7, 7)
+			if b.A >= 0 && b.A <= 2 {
+				me.A = b.A
+			}
+		}
+		me.Last = ms
+	}
+	me.Seen = now()
+	me.Blocked = who.Blocked
+	out := make([]acOut, 0, acCap)
+	for id, q := range rm.P {
+		if id == who.ID || q.Zone != me.Zone || has(me.Blocked, id) || has(q.Blocked, who.ID) {
+			continue
+		}
+		e, s := q.Emote, q.Say
+		if ms-q.EAt > 4000 {
+			e = -1
+		}
+		if ms-q.SAt > 5000 {
+			s = -1
+		}
+		out = append(out, acOut{id, q.Name, acR2(q.X), acR2(q.Z), acR2(q.R), q.A, e, s, q.Look})
+	}
+	js(w, map[string]any{"t": ms, "fix": fix, "n": len(rm.P), "p": out})
+}
+
+func acEmoteH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		E int `json:"e"`
+		S int `json:"s"`
+	}
+	b.E, b.S = -1, -1
+	if !acBody(w, r, &b) {
+		return
+	}
+	acMu.Lock()
+	defer acMu.Unlock()
+	rm := acRooms[acWhere[who.ID]]
+	if rm == nil || rm.P[who.ID] == nil {
+		fail(w, 404, "Join the city first")
+		return
+	}
+	p := rm.P[who.ID]
+	ms := time.Now().UnixMilli()
+	if b.E >= 0 && b.E < 8 && ms-p.LastEmote >= 1000 { // preset emotes only, 1 per second
+		p.Emote, p.EAt, p.LastEmote = b.E, ms, ms
+	}
+	if b.S >= 0 && b.S < 10 && ms-p.LastS >= 2000 { // preset quick-chat phrases only, 1 per 2 seconds
+		p.Say, p.SAt, p.LastS = b.S, ms, ms
+	}
+	js(w, map[string]bool{"ok": true})
+}
+
+func acZoneH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		Zone string `json:"zone"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	z := b.Zone
+	owner := ""
+	if strings.HasPrefix(z, "apt:") {
+		owner = z[4:]
+		if owner == "" {
+			fail(w, 400, "Unknown place")
+			return
+		}
+	} else if z != "out" && z != "mall" && z != "cafe" && z != "show" {
+		fail(w, 400, "Unknown place")
+		return
+	}
+	if owner != "" && owner != who.ID { // visiting a friend: they must allow it
+		mu.Lock()
+		o := S.Users[owner]
+		allowed := o != nil && !o.Banned && !has(who.Blocked, owner) && !has(o.Blocked, who.ID) &&
+			(acProf(owner).Open || (has(who.Follow, owner) && has(o.Following, who.ID)))
+		mu.Unlock()
+		if !allowed {
+			fail(w, 403, "You can't visit this apartment")
+			return
+		}
+	} else if owner != "" {
+		mu.Lock()
+		acProf(who.ID)
+		mu.Unlock()
+	}
+	acMu.Lock()
+	defer acMu.Unlock()
+	rm := acRooms[acWhere[who.ID]]
+	if rm == nil || rm.P[who.ID] == nil {
+		fail(w, 404, "Join the city first")
+		return
+	}
+	p := rm.P[who.ID]
+	if z == "out" {
+		if p.Zone == "out" {
+			js(w, map[string]any{"zone": "out", "x": p.X, "z": p.Z})
+			return
+		}
+		d := acDoors["apt"]
+		off := 3.0
+		for k, v := range acDoors { // leaving a building puts you at its own door
+			if p.Zone == k || (strings.HasPrefix(p.Zone, "apt:") && k == "apt") {
+				d = v
+				if k == "show" {
+					off = -3 // the showroom faces the plaza (north)
+				}
+			}
+		}
+		p.Zone, p.X, p.Z, p.A = "out", d[0], d[1]+off, 0
+	} else {
+		door := z
+		if owner != "" {
+			door = "apt"
+		}
+		d := acDoors[door]
+		if p.Zone != "out" || math.Hypot(p.X-d[0], p.Z-d[1]) > 8 { // you must be at the door
+			fail(w, 400, "Walk up to the door first")
+			return
+		}
+		p.Zone, p.X, p.Z, p.A = z, 0, acHalf(z)-2, 0
+	}
+	p.Last = time.Now().UnixMilli()
+	js(w, map[string]any{"zone": p.Zone, "x": p.X, "z": p.Z})
+}
+
+func acLeaveH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	acMu.Lock()
+	acLeaveLocked(who.ID)
+	acMu.Unlock()
+	js(w, map[string]bool{"ok": true})
+}
+
+// ---------- saved profile, apartment, store ----------
+func acMeView(id string, u *User) map[string]any {
+	p := acProf(id)
+	tx := p.Tx
+	if len(tx) > 20 {
+		tx = tx[len(tx)-20:]
+	}
+	coins := gpf(id).Coins
+	if u != nil && u.Admin {
+		coins = 999999
+	}
+	return map[string]any{"look": p.Look, "owned": p.Owned, "wall": p.Wall, "floor": p.Floor, "items": p.Items, "open": p.Open, "tx": tx, "coins": coins, "me": id}
+}
+func acMeH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	js(w, acMeView(who.ID, S.Users[who.ID]))
+}
+func acLookH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		Look []int `json:"look"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	if len(b.Look) != 5 {
+		fail(w, 400, "Bad avatar")
+		return
+	}
+	mu.Lock()
+	p := acProf(who.ID)
+	var nl [5]int
+	for i := 0; i < 5; i++ {
+		id := acLookKinds[i] + ":" + strconv.Itoa(b.Look[i])
+		if !acOwns(p, id) {
+			mu.Unlock()
+			fail(w, 403, "You don't own that item")
+			return
+		}
+		nl[i] = b.Look[i]
+	}
+	p.Look = nl
+	save()
+	v := acMeView(who.ID, S.Users[who.ID])
+	mu.Unlock()
+	acMu.Lock()
+	if rm := acRooms[acWhere[who.ID]]; rm != nil && rm.P[who.ID] != nil {
+		rm.P[who.ID].Look = nl
+	}
+	acMu.Unlock()
+	js(w, v)
+}
+func acAptH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		Wall  int        `json:"wall"`
+		Floor int        `json:"floor"`
+		Open  bool       `json:"open"`
+		Items []CityItem `json:"items"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	p := acProf(who.ID) // the profile is looked up by the logged-in id only: nobody can edit another apartment
+	if !acOwns(p, "wall:"+strconv.Itoa(b.Wall)) || !acOwns(p, "floor:"+strconv.Itoa(b.Floor)) {
+		fail(w, 403, "You don't own that style")
+		return
+	}
+	if len(b.Items) > 16 {
+		fail(w, 400, "An apartment holds up to 16 items")
+		return
+	}
+	count := map[string]int{}
+	items := make([]CityItem, 0, len(b.Items))
+	for _, it := range b.Items {
+		if !strings.HasPrefix(it.ID, "fur:") || !acOwns(p, it.ID) {
+			fail(w, 403, "You don't own that furniture")
+			return
+		}
+		count[it.ID]++
+		if count[it.ID] > 3 {
+			fail(w, 400, "At most 3 of each item")
+			return
+		}
+		items = append(items, CityItem{it.ID, acR2(acClamp(it.X, -6, 6)), acR2(acClamp(it.Z, -6, 6)), ((it.Rot % 4) + 4) % 4})
+	}
+	p.Wall, p.Floor, p.Open, p.Items = b.Wall, b.Floor, b.Open, items
+	save()
+	js(w, acMeView(who.ID, S.Users[who.ID]))
+}
+func acAptViewH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	owner := r.URL.Query().Get("owner")
+	mu.Lock()
+	defer mu.Unlock()
+	o := S.Users[owner]
+	if o == nil || o.Banned {
+		fail(w, 404, "Apartment not found")
+		return
+	}
+	if owner != who.ID && (has(who.Blocked, owner) || has(o.Blocked, who.ID) || !(acProf(owner).Open || (has(who.Follow, owner) && has(o.Following, who.ID)))) {
+		fail(w, 403, "You can't visit this apartment")
+		return
+	}
+	p := acProf(owner)
+	name := o.Username
+	if name == "" {
+		name = "Player"
+	}
+	js(w, map[string]any{"owner": owner, "name": name, "wall": p.Wall, "floor": p.Floor, "items": p.Items})
+}
+func acBuyH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		Item string `json:"item"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	price, ok := acPrice(b.Item)
+	if !ok || price <= 0 {
+		fail(w, 400, "That item isn't for sale")
+		return
+	}
+	p := acProf(who.ID)
+	if has(p.Owned, b.Item) { // checked and written under one lock: no duplicate purchase can be processed
+		fail(w, 409, "You already own this")
+		return
+	}
+	u := S.Users[who.ID]
+	if !spendCoins(u, gpf(who.ID), price) {
+		fail(w, 402, "Not enough Ran Coins")
+		return
+	}
+	p.Owned = append(p.Owned, b.Item)
+	ledger(who.ID, spentAmt(u, price), "city", "Amlink City item "+b.Item)
+	p.Tx = append(p.Tx, CityTx{uid(), b.Item, price, now()})
+	if len(p.Tx) > 60 {
+		p.Tx = p.Tx[len(p.Tx)-60:]
+	}
+	save()
+	js(w, acMeView(who.ID, u))
+}
+func acReportH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		ID     string `json:"id"`
+		Reason string `json:"reason"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if S.Users[b.ID] == nil || b.ID == who.ID {
+		fail(w, 400, "Invalid player")
+		return
+	}
+	if now()-acLastRp[who.ID] < 10 {
+		fail(w, 429, "Please wait a few seconds between reports")
+		return
+	}
+	acLastRp[who.ID] = now()
+	why := strings.TrimSpace(strings.ToValidUTF8(b.Reason, ""))
+	if rs := []rune(why); len(rs) > 200 {
+		why = string(rs[:200])
+	}
+	e := x18()
+	e.Reports = append(e.Reports, &CityReport{uid(), who.ID, b.ID, why, now()})
+	if len(e.Reports) > 500 {
+		e.Reports = e.Reports[len(e.Reports)-500:]
+	}
+	save()
+	js(w, map[string]bool{"ok": true})
+}
+func acReportsH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	if !who.Admin {
+		fail(w, 403, "Admins only")
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	js(w, x18().Reports)
+}
+
+// ---------- Sky Legends: gameplay runs in the browser; the server decides what a run is worth ----------
+type skM struct {
+	MinSec, MaxKills, MaxGems, XP, Coins int
+	Need                                 string
+	Rep                                  bool
+}
+
+var skMissions = map[string]skM{
+	"tutorial": {20, 3, 3, 40, 20, "", false},
+	"crystals": {35, 4, 12, 80, 40, "tutorial", false},
+	"ruins":    {45, 8, 6, 120, 60, "crystals", false},
+	"boss":     {50, 1, 0, 300, 150, "ruins", false},
+	"trial":    {40, 20, 10, 60, 25, "boss", true},
+}
+
+type skRun struct {
+	User, Mission string
+	TS            int64
+}
+
+var skRuns = map[string]skRun{} // guarded by mu
+
+func skProf(id string) *SkyProf {
+	e := x18()
+	p := e.Sky[id]
+	if p == nil {
+		p = &SkyProf{}
+		e.Sky[id] = p
+	}
+	if p.Clear == nil {
+		p.Clear = map[string]int{}
+	}
+	if p.Best == nil {
+		p.Best = map[string]int{}
+	}
+	if p.Paid == nil {
+		p.Paid = map[string]int{}
+	}
+	return p
+}
+func skLevel(xp int) int { return int(math.Min(10, math.Sqrt(float64(xp)/60)+1)) }
+func skAbil(level int) []string {
+	a := []string{"dash"}
+	if level >= 2 {
+		a = append(a, "whirl")
+	}
+	if level >= 4 {
+		a = append(a, "bolt")
+	}
+	if level >= 6 {
+		a = append(a, "heal")
+	}
+	return a
+}
+func skView(id string) map[string]any {
+	p := skProf(id)
+	lv := skLevel(p.XP)
+	day := time.Now().UTC().Format("2006-01-02")
+	return map[string]any{"xp": p.XP, "level": lv, "abilities": skAbil(lv), "clear": p.Clear, "best": p.Best, "paidToday": p.Paid[day], "coins": gpf(id).Coins}
+}
+func skAuthed(w http.ResponseWriter, r *http.Request, post bool) (*acWho, bool) {
+	who := acAuth(w, r)
+	if who == nil {
+		return nil, false
+	}
+	if post && r.Method != "POST" {
+		fail(w, 405, "POST only")
+		return nil, false
+	}
+	return who, true
+}
+func skMeH(w http.ResponseWriter, r *http.Request) {
+	who, ok := skAuthed(w, r, false)
+	if !ok {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	js(w, skView(who.ID))
+}
+func skStartH(w http.ResponseWriter, r *http.Request) {
+	who, ok := skAuthed(w, r, true)
+	if !ok {
+		return
+	}
+	var b struct {
+		Mission string `json:"mission"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	m, found := skMissions[b.Mission]
+	mu.Lock()
+	defer mu.Unlock()
+	if !found {
+		fail(w, 400, "Unknown mission")
+		return
+	}
+	p := skProf(who.ID)
+	if m.Need != "" && p.Clear[m.Need] == 0 {
+		fail(w, 403, "Finish the earlier mission first")
+		return
+	}
+	for t, run := range skRuns { // one live run per player; drop stale ones
+		if run.User == who.ID || now()-run.TS > 7200 {
+			delete(skRuns, t)
+		}
+	}
+	tok := uid() + uid()
+	skRuns[tok] = skRun{who.ID, b.Mission, now()}
+	js(w, map[string]any{"tok": tok, "level": skLevel(p.XP), "abilities": skAbil(skLevel(p.XP))})
+}
+func skFinishH(w http.ResponseWriter, r *http.Request) {
+	who, ok := skAuthed(w, r, true)
+	if !ok {
+		return
+	}
+	var b struct {
+		Tok   string `json:"tok"`
+		Win   bool   `json:"win"`
+		Kills int    `json:"kills"`
+		Gems  int    `json:"gems"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	run, found := skRuns[b.Tok]
+	if !found || run.User != who.ID {
+		fail(w, 400, "This run is no longer valid")
+		return
+	}
+	delete(skRuns, b.Tok) // a token pays out at most once
+	if !b.Win {
+		js(w, map[string]any{"xp": 0, "coins": 0, "profile": skView(who.ID)})
+		return
+	}
+	m := skMissions[run.Mission]
+	el := int(now() - run.TS)
+	if el < m.MinSec || b.Kills < 0 || b.Kills > m.MaxKills || b.Gems < 0 || b.Gems > m.MaxGems {
+		fail(w, 400, "Run rejected")
+		return
+	}
+	p := skProf(who.ID)
+	before := skLevel(p.XP)
+	first := p.Clear[run.Mission] == 0
+	xp, coins := m.XP, m.Coins+b.Gems
+	if m.Rep {
+		day := time.Now().UTC().Format("2006-01-02")
+		for d := range p.Paid {
+			if d != day {
+				delete(p.Paid, d)
+			}
+		}
+		if p.Paid[day] >= 5 { // repeatable challenge pays 5 times a day
+			xp, coins = 0, 0
+		} else {
+			p.Paid[day]++
+		}
+	} else if !first {
+		xp, coins = m.XP/4, (m.Coins+b.Gems)/4
+	}
+	p.XP += xp
+	p.Clear[run.Mission]++
+	if bs := p.Best[run.Mission]; bs == 0 || el < bs {
+		p.Best[run.Mission] = el
+	}
+	g := gpf(who.ID)
+	if coins > 0 {
+		g.Coins += coins
+		ledger(who.ID, coins, "sky", "Sky Legends mission "+run.Mission)
+	}
+	if run.Mission == "tutorial" {
+		badge(g, "sky_first")
+	}
+	if run.Mission == "boss" {
+		badge(g, "sky_boss")
+	}
+	save()
+	js(w, map[string]any{"xp": xp, "coins": coins, "first": first, "levelUp": skLevel(p.XP) > before, "profile": skView(who.ID)})
+}
+
+func acJanitor() {
+	for {
+		time.Sleep(10 * time.Second)
+		acMu.Lock()
+		for rid, rm := range acRooms {
+			for id, p := range rm.P {
+				if now()-p.Seen > 20 { // gone for 20 seconds: free the slot
+					delete(rm.P, id)
+					delete(acWhere, id)
+				}
+			}
+			if len(rm.P) == 0 {
+				delete(acRooms, rid)
+			}
+		}
+		acMu.Unlock()
+	}
+}
+
+func init() {
+	for path, h := range map[string]http.HandlerFunc{
+		"/api/city/join": acJoinH, "/api/city/sync": acSyncH, "/api/city/emote": acEmoteH, "/api/city/zone": acZoneH,
+		"/api/city/leave": acLeaveH, "/api/city/me": acMeH, "/api/city/look": acLookH, "/api/city/apt": acAptH,
+		"/api/city/aptview": acAptViewH, "/api/city/buy": acBuyH, "/api/city/report": acReportH, "/api/city/reports": acReportsH,
+		"/api/sky/me": skMeH, "/api/sky/start": skStartH, "/api/sky/finish": skFinishH,
+	} {
+		http.HandleFunc(path, h)
+	}
+	go acJanitor()
 }
