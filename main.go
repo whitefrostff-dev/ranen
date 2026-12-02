@@ -12471,6 +12471,7 @@ type CityProf struct {
 	Floor int        `json:"floor"`
 	Items []CityItem `json:"items"`
 	Open  bool       `json:"open"` // friends (mutual follow) may visit the apartment
+	Tier  int        `json:"tier"` // 0 studio, 1 loft, 2 penthouse (bigger room, more furniture)
 	Tx    []CityTx   `json:"tx"`
 }
 type CityReport struct {
@@ -12510,6 +12511,7 @@ var (
 	acAccP   = [7]int{0, 0, 0, 150, 220, 300, 380}
 	acWallP  = [6]int{0, 0, 80, 120, 160, 220}
 	acFloorP = [6]int{0, 0, 80, 120, 160, 220}
+	acHomeP  = [3]int{0, 500, 1500}
 	acFurP   = map[string]int{"sofa": 0, "bed": 0, "lamp": 0, "table": 60, "plant": 40, "tv": 250, "rug": 80, "shelf": 120, "piano": 400}
 )
 
@@ -12544,6 +12546,10 @@ func acPrice(id string) (int, bool) {
 	case "floor":
 		if err == nil && n >= 0 && n < len(acFloorP) {
 			return acFloorP[n], true
+		}
+	case "home":
+		if err == nil && n >= 0 && n < len(acHomeP) {
+			return acHomeP[n], true
 		}
 	case "fur":
 		if p, ok := acFurP[v]; ok {
@@ -12628,7 +12634,7 @@ const acCap = 10
 
 type acPlayer struct {
 	ID, Name, Zone         string
-	X, Z, R                float64
+	X, Z, R, Half          float64
 	A, Emote, Say          int
 	EAt, SAt               int64 // ms
 	Last, LastEmote, LastS int64 // ms
@@ -12651,14 +12657,49 @@ var (
 // door positions outside; a player must be near one to go in
 var acDoors = map[string][2]float64{"mall": {-34, -13}, "cafe": {30, -15}, "show": {36, 17}, "apt": {0, -36}}
 
-func acHalf(zone string) float64 {
-	switch {
-	case zone == "out":
+func acTierHalf(t int) float64 {
+	switch t {
+	case 1:
+		return 10
+	case 2:
+		return 13
+	}
+	return 7
+}
+
+// acHalf is the half-size of the walkable square for a zone; apartments use the owner's home size.
+func acHalf(zone string, half float64) float64 {
+	if zone == "out" {
 		return 60
-	case strings.HasPrefix(zone, "apt:"):
+	}
+	if strings.HasPrefix(zone, "apt:") {
+		if half > 0 {
+			return half
+		}
 		return 7
 	}
 	return 14
+}
+
+// acCount counts people already in a place: apartments are shared across rooms, other places are per room.
+func acCount(zone string, rm *acRoom, global bool, skip string) int {
+	n := 0
+	if global {
+		for _, r2 := range acRooms {
+			for _, q := range r2.P {
+				if q.Zone == zone && q.ID != skip {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	for _, q := range rm.P {
+		if q.Zone == zone && q.ID != skip {
+			n++
+		}
+	}
+	return n
 }
 func acLeaveLocked(id string) {
 	if rid, ok := acWhere[id]; ok {
@@ -12794,7 +12835,7 @@ func acSyncH(w http.ResponseWriter, r *http.Request) {
 	var fix map[string]float64
 	if ms-me.Last >= 90 { // at most ~11 applied updates per second
 		dt := math.Min(float64(ms-me.Last)/1000, 2)
-		lim := acHalf(me.Zone)
+		lim := acHalf(me.Zone, me.Half)
 		x, z := acClamp(b.X, -lim, lim), acClamp(b.Z, -lim, lim)
 		if math.Hypot(x-me.X, z-me.Z) > 9.5*dt+1.5 { // faster than the game allows: snap back
 			fix = map[string]float64{"x": me.X, "z": me.Z}
@@ -12809,7 +12850,18 @@ func acSyncH(w http.ResponseWriter, r *http.Request) {
 	me.Seen = now()
 	me.Blocked = who.Blocked
 	out := make([]acOut, 0, acCap)
-	for id, q := range rm.P {
+	pool := rm.P
+	if strings.HasPrefix(me.Zone, "apt:") { // a home is one shared place: visitors from any room see each other
+		pool = map[string]*acPlayer{}
+		for _, r2 := range acRooms {
+			for id, q := range r2.P {
+				if q.Zone == me.Zone {
+					pool[id] = q
+				}
+			}
+		}
+	}
+	for id, q := range pool {
 		if id == who.ID || q.Zone != me.Zone || has(me.Blocked, id) || has(q.Blocked, who.ID) {
 			continue
 		}
@@ -12822,7 +12874,7 @@ func acSyncH(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, acOut{id, q.Name, acR2(q.X), acR2(q.Z), acR2(q.R), q.A, e, s, q.Look})
 	}
-	js(w, map[string]any{"t": ms, "fix": fix, "n": len(rm.P), "p": out})
+	js(w, map[string]any{"t": ms, "fix": fix, "n": len(rm.P), "here": len(out) + 1, "p": out})
 }
 
 func acEmoteH(w http.ResponseWriter, r *http.Request) {
@@ -12869,6 +12921,7 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 	}
 	z := b.Zone
 	owner := ""
+	half := 0.0
 	if strings.HasPrefix(z, "apt:") {
 		owner = z[4:]
 		if owner == "" {
@@ -12884,6 +12937,9 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 		o := S.Users[owner]
 		allowed := o != nil && !o.Banned && !has(who.Blocked, owner) && !has(o.Blocked, who.ID) &&
 			(acProf(owner).Open || (has(who.Follow, owner) && has(o.Following, who.ID)))
+		if allowed {
+			half = acTierHalf(acProf(owner).Tier)
+		}
 		mu.Unlock()
 		if !allowed {
 			fail(w, 403, "You can't visit this apartment")
@@ -12891,7 +12947,7 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if owner != "" {
 		mu.Lock()
-		acProf(who.ID)
+		half = acTierHalf(acProf(who.ID).Tier)
 		mu.Unlock()
 	}
 	acMu.Lock()
@@ -12917,7 +12973,7 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		p.Zone, p.X, p.Z, p.A = "out", d[0], d[1]+off, 0
+		p.Zone, p.X, p.Z, p.A, p.Half = "out", d[0], d[1]+off, 0, 0
 	} else {
 		door := z
 		if owner != "" {
@@ -12928,7 +12984,11 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "Walk up to the door first")
 			return
 		}
-		p.Zone, p.X, p.Z, p.A = z, 0, acHalf(z)-2, 0
+		if acCount(z, rm, owner != "", who.ID) >= acCap { // every home / place holds 10 players
+			fail(w, 409, "This place is full (10 players). Try again in a moment")
+			return
+		}
+		p.Zone, p.X, p.Z, p.A, p.Half = z, 0, acHalf(z, half)-2, 0, half
 	}
 	p.Last = time.Now().UnixMilli()
 	js(w, map[string]any{"zone": p.Zone, "x": p.X, "z": p.Z})
@@ -12956,7 +13016,7 @@ func acMeView(id string, u *User) map[string]any {
 	if u != nil && u.Admin {
 		coins = 999999
 	}
-	return map[string]any{"look": p.Look, "owned": p.Owned, "wall": p.Wall, "floor": p.Floor, "items": p.Items, "open": p.Open, "tx": tx, "coins": coins, "me": id}
+	return map[string]any{"look": p.Look, "owned": p.Owned, "wall": p.Wall, "floor": p.Floor, "items": p.Items, "open": p.Open, "tier": p.Tier, "tx": tx, "coins": coins, "me": id}
 }
 func acMeH(w http.ResponseWriter, r *http.Request) {
 	who := acAuth(w, r)
@@ -13014,6 +13074,7 @@ func acAptH(w http.ResponseWriter, r *http.Request) {
 		Wall  int        `json:"wall"`
 		Floor int        `json:"floor"`
 		Open  bool       `json:"open"`
+		Tier  int        `json:"tier"`
 		Items []CityItem `json:"items"`
 	}
 	if !acBody(w, r, &b) {
@@ -13026,10 +13087,15 @@ func acAptH(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "You don't own that style")
 		return
 	}
-	if len(b.Items) > 16 {
-		fail(w, 400, "An apartment holds up to 16 items")
+	if !acOwns(p, "home:"+strconv.Itoa(b.Tier)) {
+		fail(w, 403, "You don't own that home size")
 		return
 	}
+	if len(b.Items) > 16+8*b.Tier {
+		fail(w, 400, "This home holds up to "+strconv.Itoa(16+8*b.Tier)+" items")
+		return
+	}
+	lim := acTierHalf(b.Tier) - 1
 	count := map[string]int{}
 	items := make([]CityItem, 0, len(b.Items))
 	for _, it := range b.Items {
@@ -13038,13 +13104,13 @@ func acAptH(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		count[it.ID]++
-		if count[it.ID] > 3 {
-			fail(w, 400, "At most 3 of each item")
+		if count[it.ID] > 3+b.Tier {
+			fail(w, 400, "Too many of one item")
 			return
 		}
-		items = append(items, CityItem{it.ID, acR2(acClamp(it.X, -6, 6)), acR2(acClamp(it.Z, -6, 6)), ((it.Rot % 4) + 4) % 4})
+		items = append(items, CityItem{it.ID, acR2(acClamp(it.X, -lim, lim)), acR2(acClamp(it.Z, -lim, lim)), ((it.Rot % 4) + 4) % 4})
 	}
-	p.Wall, p.Floor, p.Open, p.Items = b.Wall, b.Floor, b.Open, items
+	p.Wall, p.Floor, p.Open, p.Items, p.Tier = b.Wall, b.Floor, b.Open, items, b.Tier
 	save()
 	js(w, acMeView(who.ID, S.Users[who.ID]))
 }
@@ -13070,7 +13136,56 @@ func acAptViewH(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "Player"
 	}
-	js(w, map[string]any{"owner": owner, "name": name, "wall": p.Wall, "floor": p.Floor, "items": p.Items})
+	js(w, map[string]any{"owner": owner, "name": name, "wall": p.Wall, "floor": p.Floor, "tier": p.Tier, "items": p.Items})
+}
+// acHomesH lists the homes you may visit (friends, plus anyone who opened their home) with how many people are inside.
+func acHomesH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	type home struct {
+		ID, Name   string
+		Tier, Here int
+		Friend     bool
+	}
+	list := []home{}
+	mu.Lock()
+	for id, p := range x18().City {
+		o := S.Users[id]
+		if id == who.ID || o == nil || o.Banned || has(who.Blocked, id) || has(o.Blocked, who.ID) {
+			continue
+		}
+		fr := has(who.Follow, id) && has(o.Following, who.ID)
+		if !p.Open && !fr {
+			continue
+		}
+		name := o.Username
+		if name == "" {
+			name = "Player"
+		}
+		list = append(list, home{ID: id, Name: name, Tier: p.Tier, Friend: fr})
+	}
+	mu.Unlock()
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].Friend != list[j].Friend {
+			return list[i].Friend
+		}
+		return list[i].Name < list[j].Name
+	})
+	if len(list) > 40 {
+		list = list[:40]
+	}
+	acMu.Lock()
+	for i := range list {
+		list[i].Here = acCount("apt:"+list[i].ID, nil, true, "")
+	}
+	acMu.Unlock()
+	out := make([]map[string]any, 0, len(list))
+	for _, h := range list {
+		out = append(out, map[string]any{"id": h.ID, "name": h.Name, "tier": h.Tier, "here": h.Here, "friend": h.Friend})
+	}
+	js(w, out)
 }
 func acBuyH(w http.ResponseWriter, r *http.Request) {
 	who := acAuth(w, r)
@@ -13364,7 +13479,7 @@ func init() {
 	for path, h := range map[string]http.HandlerFunc{
 		"/api/city/join": acJoinH, "/api/city/sync": acSyncH, "/api/city/emote": acEmoteH, "/api/city/zone": acZoneH,
 		"/api/city/leave": acLeaveH, "/api/city/me": acMeH, "/api/city/look": acLookH, "/api/city/apt": acAptH,
-		"/api/city/aptview": acAptViewH, "/api/city/buy": acBuyH, "/api/city/report": acReportH, "/api/city/reports": acReportsH,
+		"/api/city/aptview": acAptViewH, "/api/city/buy": acBuyH, "/api/city/report": acReportH, "/api/city/homes": acHomesH, "/api/city/reports": acReportsH,
 		"/api/sky/me": skMeH, "/api/sky/start": skStartH, "/api/sky/finish": skFinishH,
 	} {
 		http.HandleFunc(path, h)
