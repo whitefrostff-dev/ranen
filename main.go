@@ -114,8 +114,6 @@ type State struct {
 	X13      Ext13
 	X14      Ext14
 	X15      Ext15
-	X16      Ext16
-	X17      Ext17
 	X18      Ext18
 	Users    map[string]*User
 	Posts    []*Post
@@ -2324,8 +2322,6 @@ func purgeMore(id string) {
 	purgeX5(id)
 	purgeX7(id)
 	purgeX8(id)
-	purgeX16(id)
-	purgeX17(id)
 	e := x()
 	var files []string
 	if u := S.Users[id]; u != nil {
