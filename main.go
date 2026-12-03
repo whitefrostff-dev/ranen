@@ -13784,9 +13784,67 @@ func init() {
 		"/api/city/join": acJoinH, "/api/city/sync": acSyncH, "/api/city/emote": acEmoteH, "/api/city/zone": acZoneH,
 		"/api/city/leave": acLeaveH, "/api/city/me": acMeH, "/api/city/look": acLookH, "/api/city/car": acCarH, "/api/city/land": acLandH, "/api/city/landbuy": acLandBuyH, "/api/city/landbuild": acLandBuildH, "/api/city/landcollect": acLandCollectH, "/api/city/landsell": acLandSellH, "/api/city/apt": acAptH,
 		"/api/city/aptview": acAptViewH, "/api/city/buy": acBuyH, "/api/city/report": acReportH, "/api/city/homes": acHomesH, "/api/city/reports": acReportsH,
-		"/api/sky/me": skMeH, "/api/sky/start": skStartH, "/api/sky/finish": skFinishH,
+		"/api/city/reward": acRewardH,
 	} {
 		http.HandleFunc(path, h)
 	}
 	go acJanitor()
+}
+
+// ---------- Amlink City: tower-climb and goat-farm rewards (server decides the payout) ----------
+var acRewT = map[string]int64{} // guarded by mu: user|kind|id -> last claim (seconds)
+var acTowers = map[string]bool{"t70_-100": true, "t82_-100": true, "t72_-84": true, "t84_-84": true, "t74_-70": true, "t86_-70": true, "t34_-96": true, "t48_-90": true, "t34_-78": true}
+
+func acRewardH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		Kind string `json:"kind"`
+		ID   string `json:"id"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t := now()
+	got := 0
+	key := who.ID + "|" + b.Kind + "|" + b.ID
+	switch b.Kind {
+	case "climb":
+		if !acTowers[b.ID] {
+			fail(w, 400, "Unknown tower")
+			return
+		}
+		if t-acRewT[key] < 600 {
+			js(w, map[string]any{"got": 0, "msg": "You already claimed this tower recently"})
+			return
+		}
+		got = 12
+	case "farm":
+		key = who.ID + "|farm|"
+		last := acRewT[key]
+		if last == 0 {
+			last = t - 120
+		}
+		got = int((t - last) / 30)
+		if got > 40 {
+			got = 40
+		}
+		if got < 1 {
+			js(w, map[string]any{"got": 0, "msg": "The goats need more time to make milk"})
+			return
+		}
+	default:
+		fail(w, 400, "Unknown reward")
+		return
+	}
+	acRewT[key] = t
+	gpf(who.ID).Coins += got
+	ledger(who.ID, got, "city", "Amlink City "+b.Kind+" reward")
+	acLogTx(who.ID, b.Kind, -got)
+	save()
+	js(w, map[string]any{"got": got, "coins": gpf(who.ID).Coins})
 }
