@@ -12469,6 +12469,7 @@ type CityProf struct {
 	Open  bool       `json:"open"` // friends (mutual follow) may visit the apartment
 	Tier  int        `json:"tier"` // 0 studio, 1 loft, 2 penthouse (bigger room, more furniture)
 	Tx    []CityTx   `json:"tx"`
+	Car   int        `json:"car"` // selected car (0 is the free starter car)
 }
 type CityReport struct {
 	ID     string `json:"id"`
@@ -12502,13 +12503,17 @@ func x18() *Ext18 {
 
 // ---------- catalog (the server is the only authority on what exists and what it costs) ----------
 var (
-	acTopP   = [10]int{0, 0, 0, 0, 0, 150, 200, 250, 300, 400}
-	acHairP  = [8]int{0, 0, 0, 0, 0, 120, 180, 260}
-	acAccP   = [7]int{0, 0, 0, 150, 220, 300, 380}
-	acWallP  = [6]int{0, 0, 80, 120, 160, 220}
-	acFloorP = [6]int{0, 0, 80, 120, 160, 220}
-	acHomeP  = [3]int{0, 500, 1500}
-	acFurP   = map[string]int{"sofa": 0, "bed": 0, "lamp": 0, "table": 60, "plant": 40, "tv": 250, "rug": 80, "shelf": 120, "piano": 400}
+	acTopP    = [18]int{0, 0, 0, 0, 0, 150, 200, 250, 300, 400, 120, 180, 220, 260, 350, 450, 600, 800}
+	acHairP   = [12]int{0, 0, 0, 0, 0, 120, 180, 260, 100, 140, 200, 320}
+	acAccP    = [13]int{0, 0, 0, 150, 220, 300, 380, 90, 160, 120, 200, 200, 340}
+	acSkinP   = [9]int{0, 0, 0, 0, 0, 0, 150, 250, 400}
+	acBottomP = [10]int{0, 0, 0, 0, 0, 0, 80, 120, 200, 300}
+	acWallP   = [10]int{0, 0, 80, 120, 160, 220, 140, 200, 260, 320}
+	acFloorP  = [10]int{0, 0, 80, 120, 160, 220, 140, 200, 260, 320}
+	acHomeP   = [3]int{0, 500, 1500}
+	acCarP    = [10]int{0, 200, 350, 500, 700, 900, 1200, 1800, 2600, 4000}
+	acFurP    = map[string]int{"sofa": 0, "bed": 0, "lamp": 0, "table": 60, "plant": 40, "tv": 250, "rug": 80, "shelf": 120, "piano": 400,
+		"chair": 30, "cactus": 35, "desk": 90, "speaker": 110, "fridge": 150, "clock": 200, "aquarium": 300, "fireplace": 350, "arcade": 450}
 )
 
 // acPrice returns the Ran Coin price of an item id such as "top:7" or "fur:tv", and whether the id exists.
@@ -12519,9 +12524,17 @@ func acPrice(id string) (int, bool) {
 	}
 	n, err := strconv.Atoi(v)
 	switch k {
-	case "skin", "bottom":
-		if err == nil && n >= 0 && n < 6 {
-			return 0, true
+	case "skin":
+		if err == nil && n >= 0 && n < len(acSkinP) {
+			return acSkinP[n], true
+		}
+	case "bottom":
+		if err == nil && n >= 0 && n < len(acBottomP) {
+			return acBottomP[n], true
+		}
+	case "car":
+		if err == nil && n >= 0 && n < len(acCarP) {
+			return acCarP[n], true
 		}
 	case "top":
 		if err == nil && n >= 0 && n < len(acTopP) {
@@ -12636,6 +12649,7 @@ type acPlayer struct {
 	Last, LastEmote, LastS int64 // ms
 	Seen                   int64 // seconds
 	Look                   [5]int
+	Car                    int
 	Blocked                []string
 }
 type acRoom struct {
@@ -12666,7 +12680,7 @@ func acTierHalf(t int) float64 {
 // acHalf is the half-size of the walkable square for a zone; apartments use the owner's home size.
 func acHalf(zone string, half float64) float64 {
 	if zone == "out" {
-		return 60
+		return 120
 	}
 	if strings.HasPrefix(zone, "apt:") {
 		if half > 0 {
@@ -12743,7 +12757,8 @@ func acJoinH(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mu.Lock()
-	look := acProf(who.ID).Look
+	prof := acProf(who.ID)
+	look, car := prof.Look, prof.Car
 	mu.Unlock()
 	acMu.Lock()
 	defer acMu.Unlock()
@@ -12784,7 +12799,7 @@ func acJoinH(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	k := len(rm.P)
-	p := &acPlayer{ID: who.ID, Name: who.Name, Zone: "out", X: float64(k%5-2) * 2, Z: 8 + float64(k/5)*2, Emote: -1, Say: -1, Last: time.Now().UnixMilli(), Seen: now(), Look: look, Blocked: who.Blocked}
+	p := &acPlayer{ID: who.ID, Name: who.Name, Zone: "out", X: float64(k%5-2) * 2, Z: 8 + float64(k/5)*2, Emote: -1, Say: -1, Last: time.Now().UnixMilli(), Seen: now(), Look: look, Car: car, Blocked: who.Blocked}
 	rm.P[who.ID] = p
 	acWhere[who.ID] = rm.ID
 	js(w, map[string]any{"room": rm.ID, "code": code, "cap": acCap, "me": who.ID, "x": p.X, "z": p.Z, "zone": p.Zone, "n": len(rm.P)})
@@ -12833,11 +12848,18 @@ func acSyncH(w http.ResponseWriter, r *http.Request) {
 		dt := math.Min(float64(ms-me.Last)/1000, 2)
 		lim := acHalf(me.Zone, me.Half)
 		x, z := acClamp(b.X, -lim, lim), acClamp(b.Z, -lim, lim)
-		if math.Hypot(x-me.X, z-me.Z) > 9.5*dt+1.5 { // faster than the game allows: snap back
+		driving := b.A >= 10 && me.Zone == "out" // a car is allowed to move faster than a walker
+		spd := 9.5
+		if driving {
+			spd = 34
+		}
+		if math.Hypot(x-me.X, z-me.Z) > spd*dt+1.5 { // faster than the game allows: snap back
 			fix = map[string]float64{"x": me.X, "z": me.Z}
 		} else {
 			me.X, me.Z, me.R = x, z, acClamp(b.R, -7, 7)
-			if b.A >= 0 && b.A <= 2 {
+			if driving {
+				me.A = 10 + me.Car // the server decides which car you drive: only one you own
+			} else if b.A >= 0 && b.A <= 4 { // 0 idle, 1 walk, 2 run, 3 squat, 4 jump
 				me.A = b.A
 			}
 		}
@@ -12954,6 +12976,10 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := rm.P[who.ID]
+	if p.A >= 10 && z != "out" {
+		fail(w, 400, "Get out of your car first")
+		return
+	}
 	if z == "out" {
 		if p.Zone == "out" {
 			js(w, map[string]any{"zone": "out", "x": p.X, "z": p.Z})
@@ -13012,7 +13038,7 @@ func acMeView(id string, u *User) map[string]any {
 	if u != nil && u.Admin {
 		coins = 999999
 	}
-	return map[string]any{"look": p.Look, "owned": p.Owned, "wall": p.Wall, "floor": p.Floor, "items": p.Items, "open": p.Open, "tier": p.Tier, "tx": tx, "coins": coins, "me": id}
+	return map[string]any{"look": p.Look, "owned": p.Owned, "wall": p.Wall, "floor": p.Floor, "items": p.Items, "open": p.Open, "tier": p.Tier, "tx": tx, "coins": coins, "me": id, "car": p.Car}
 }
 func acMeH(w http.ResponseWriter, r *http.Request) {
 	who := acAuth(w, r)
@@ -13057,6 +13083,36 @@ func acLookH(w http.ResponseWriter, r *http.Request) {
 	acMu.Lock()
 	if rm := acRooms[acWhere[who.ID]]; rm != nil && rm.P[who.ID] != nil {
 		rm.P[who.ID].Look = nl
+	}
+	acMu.Unlock()
+	js(w, v)
+}
+// acCarH selects which owned car you drive.
+func acCarH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		Car int `json:"car"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	mu.Lock()
+	p := acProf(who.ID)
+	if !acOwns(p, "car:"+strconv.Itoa(b.Car)) {
+		mu.Unlock()
+		fail(w, 403, "You don't own that car")
+		return
+	}
+	p.Car = b.Car
+	save()
+	v := acMeView(who.ID, S.Users[who.ID])
+	mu.Unlock()
+	acMu.Lock()
+	if rm := acRooms[acWhere[who.ID]]; rm != nil && rm.P[who.ID] != nil {
+		rm.P[who.ID].Car = b.Car
 	}
 	acMu.Unlock()
 	js(w, v)
@@ -13474,7 +13530,7 @@ func acJanitor() {
 func init() {
 	for path, h := range map[string]http.HandlerFunc{
 		"/api/city/join": acJoinH, "/api/city/sync": acSyncH, "/api/city/emote": acEmoteH, "/api/city/zone": acZoneH,
-		"/api/city/leave": acLeaveH, "/api/city/me": acMeH, "/api/city/look": acLookH, "/api/city/apt": acAptH,
+		"/api/city/leave": acLeaveH, "/api/city/me": acMeH, "/api/city/look": acLookH, "/api/city/car": acCarH, "/api/city/apt": acAptH,
 		"/api/city/aptview": acAptViewH, "/api/city/buy": acBuyH, "/api/city/report": acReportH, "/api/city/homes": acHomesH, "/api/city/reports": acReportsH,
 		"/api/sky/me": skMeH, "/api/sky/start": skStartH, "/api/sky/finish": skFinishH,
 	} {
