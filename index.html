@@ -5657,14 +5657,16 @@ if(!$('#amsky-css')){const st=document.createElement('style');st.id='amsky-css';
 #amsky .tst{position:absolute;left:50%;top:84px;transform:translateX(-50%);background:#000b;padding:8px 14px;border-radius:12px;z-index:8;max-width:86vw;text-align:center;display:none}
 #amsky .fl{position:absolute;inset:0;background:radial-gradient(transparent 40%,#e5484d99);opacity:0;pointer-events:none;z-index:3;transition:opacity .25s}
 #amsky .pnl{position:absolute;left:0;right:0;bottom:0;max-height:78vh;overflow:auto;background:#141a2cf5;border-top:1px solid #ffffff33;border-radius:18px 18px 0 0;padding:14px 14px calc(env(safe-area-inset-bottom,0px) + 14px);z-index:7;touch-action:pan-y}
+#amsky .mb{background:#d9822b;border-color:#d9822b;font-weight:700}
+#amsky .beacon{pointer-events:none}
 #amsky .ms{border:1px solid #ffffff22;border-radius:12px;padding:10px;margin:8px 0;display:flex;gap:10px;align-items:center;justify-content:space-between}#amsky .ms small{opacity:.75}
 #amsky .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}#amsky .row button.on{background:#d9822b}`;document.head.appendChild(st)}
 const root=document.createElement('div');root.id='amsky';
 root.innerHTML=`<div class="ld"><b>⚔️ Amlink Sky Legends</b><div class="bar"><i></i></div><small class="lt">Loading…</small><div class="lb"></div></div>
-<div class="fl"></div><div class="top"><button class="x">✕</button><div class="bars"><div class="hp"><i></i></div><div class="st"><i></i></div><div class="obj"></div></div><button class="pz">⏸</button></div>
+<div class="fl"></div><div class="top"><button class="x">✕</button><div class="bars"><div class="hp"><i></i></div><div class="st"><i></i></div><div class="obj"></div></div><button class="pz">⏸</button><button class="mb">📋 Missions</button></div>
 <div class="tst"></div><div class="joy"><i></i></div><button class="act pri"></button><div class="btns"><button class="atk">Attack</button><button class="dg">Dodge</button></div>`;
 document.body.appendChild(root);
-const ui={ld:$('.ld',root),bar:$('.bar i',root),lt:$('.lt',root),lb:$('.lb',root),hp:$('.hp i',root),st:$('.st i',root),obj:$('.obj',root),joy:$('.joy',root),knob:$('.joy i',root),act:$('.act',root),fl:$('.fl',root),tst:$('.tst',root),btns:$('.btns',root)};
+const ui={ld:$('.ld',root),bar:$('.bar i',root),lt:$('.lt',root),lb:$('.lb',root),hp:$('.hp i',root),st:$('.st i',root),obj:$('.obj',root),joy:$('.joy',root),knob:$('.joy i',root),act:$('.act',root),fl:$('.fl',root),tst:$('.tst',root),btns:$('.btns',root),mb:$('.mb',root)};
 const prog=(p,t)=>{ui.bar.style.width=p+'%';if(t)ui.lt.textContent=t};
 let tsT=0;const toast=(m)=>{ui.tst.textContent=m;ui.tst.style.display='block';clearTimeout(tsT);tsT=setTimeout(()=>ui.tst.style.display='none',2600)};
 const api=async(p,b)=>{const r=await fetch('/api/sky/'+p,{method:b?'POST':'GET',headers:{'X-Token':T||'','Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(e){}if(!r.ok){const e=new Error(j.error||('Error '+r.status));e.status=r.status;throw e}return j};
@@ -5729,7 +5731,8 @@ try{
  const fm=new THREE.InstancedMesh(G.sph,new THREE.MeshLambertMaterial({color:0xffffff}),fls.length),fcol=[0xff5d8f,0xffd23f,0xffffff,0xb06cff,0xff8a3d],qq=new THREE.Quaternion(),vv=new THREE.Vector3(),sc=new THREE.Vector3();fls.forEach((f,i)=>{vv.set(f[0],.16,f[1]);sc.set(.17,.17,.17);m4.compose(vv,qq,sc);fm.setMatrixAt(i,m4);fm.setColorAt(i,new THREE.Color(fcol[i%5]))});hub.add(fm);
  const rocks=[];for(let i=0;i<7;i++){const r=mesh(G.cone,matT(0x8a7660,'rock',2,2),1.5+rnd()*2.5,2+rnd()*3,1.5+rnd()*2.5,Math.cos(i*.9)*55,-6+rnd()*14,Math.sin(i*.9)*55-20,scene);r.rotation.x=Math.PI;r.userData.p=i;rocks.push(r)}
  const nFF=Math.max(6,QS[Q].fx*2),ffm=new THREE.InstancedMesh(G.sph,new THREE.MeshBasicMaterial({color:0xfff2a8}),nFF),ff=[];for(let i=0;i<nFF;i++)ff.push([rnd()*6.28,rnd()*28,rnd()*6.28]);scene.add(ffm);
- bx(.3,3,.3,0x6b4a2f,0,1.5,10,hub);const bs=sig('MISSION BOARD');bs.position.set(0,3.4,10.2);hub.add(bs);col.push([0,10,.6]);
+ bx(.3,3,.3,0x6b4a2f,0,1.5,10,hub);const bs=sig('MISSION BOARD');bs.position.set(0,3.4,10.2);hub.add(bs);
+ const beam=mesh(G.cyl,new THREE.MeshBasicMaterial({color:0xffd36a,transparent:true,opacity:.22,depthWrite:false}),.7,46,.7,0,23,10,hub);glow(0xffd36a,16,0,6,10,hub);col.push([0,10,.6]);
  prog(70,'Preparing the hero…');await tick();
  // ---------- hero & enemies ----------
  const hero=(()=>{const g=new THREE.Group(),sk=mat(0xe0ac82),cl=mat(0x2a58b8);mesh(G.cap,cl,.62,.62,.4,0,1.05,0,g);mesh(G.sph,sk,.27,.27,.27,0,1.72,0,g);mesh(G.sph,mat(0x3b2a20),.29,.2,.29,0,1.82,-.02,g);
@@ -5751,7 +5754,7 @@ try{
  const keys={},joy={x:0,y:0};let cy=0,cp=.5,camD=9,drag=null;
  const abilities=()=>prof.abilities;
  const setHud=()=>{ui.hp.style.width=Math.max(0,P.hp/P.max*100)+'%';ui.st.style.width=P.st+'%'};
- const objText=()=>{if(mode!=='play')return'Hub · Level '+prof.level+' · XP '+prof.xp+' · 🪙 '+prof.coins;const m=mission;return MS[m].n+' — '+(m==='tutorial'?`Wisps ${S.kills}/3 · Gems ${S.gems}/3`:m==='crystals'?`Crystals ${S.gems}/12`:m==='ruins'?`Creatures ${S.kills}/8 · Gems ${S.gems}/6`:m==='boss'?`Colossus HP ${Math.max(0,bossRef?bossRef.hp:0)}/24`:`Creatures ${S.kills}/12 · Gems ${S.gems}/10`)};
+ const objText=()=>{if(mode!=='play')return(Object.values(prof.clear||{}).some(v=>v>0)?'':'👉 Tap 📋 Missions to start your first mission · ')+'Hub · Level '+prof.level+' · XP '+prof.xp+' · 🪙 '+prof.coins;const m=mission;return MS[m].n+' — '+(m==='tutorial'?`Wisps ${S.kills}/3 · Gems ${S.gems}/3`:m==='crystals'?`Crystals ${S.gems}/12`:m==='ruins'?`Creatures ${S.kills}/8 · Gems ${S.gems}/6`:m==='boss'?`Colossus HP ${Math.max(0,bossRef?bossRef.hp:0)}/24`:`Creatures ${S.kills}/12 · Gems ${S.gems}/10`)};
  // ability buttons (only the ones this level has unlocked)
  const abBtns={};const buildAbBtns=()=>{Object.values(abBtns).forEach(b=>b.remove());for(const k of abilities().filter(a=>a!=='dash'||true)){const a=ABIL[k];if(!a)continue;const b=document.createElement('button');b.innerHTML=`${a[0].split(' ')[0]}<div class="cd"></div>`;b.dataset.k=k;b.style.gridRow=k==='dash'?'1':k==='whirl'?'1':k==='bolt'?'1':'2';b.style.gridColumn=k==='dash'?'1':k==='whirl'?'2':k==='bolt'?'3':'1';b.onclick=()=>useAbility(k);ui.btns.appendChild(b);abBtns[k]=b}};
  const flash=()=>{ui.fl.style.opacity='1';setTimeout(()=>ui.fl.style.opacity='0',180)};
@@ -5841,7 +5844,7 @@ try{
     g.traverse(o=>{if(o.isMesh&&o.material&&o.material.emissive!==undefined&&e.flash>0&&!o.userData.h){}});g.scale.setScalar(e.flash>0?1.08:1)}
    for(let i=shots.length-1;i>=0;i--){const s=shots[i];s.x+=s.dx*14*dt;s.z+=s.dz*14*dt;s.life-=dt;s.m.position.set(s.x,1.2,s.z);let hit=false;for(const e of enemies){if(!e.dead&&Math.hypot(e.x-s.x,e.z-s.z)<e.rad+.3){dmgEnemy(e,2,s.dx,s.dz);hit=true;break}}if(hit||s.life<=0){scene.remove(s.m);shots.splice(i,1)}}
    for(const g of gems){if(g.got)continue;g.m.rotation.y+=dt*2;g.m.position.y=.9+Math.sin(clock*3+g.x)*.15;if(Math.hypot(P.x-g.x,P.z-g.z)<1.2){g.got=true;scene.remove(g.m);S.gems++;sfx(880,.12,'sine',.05);if(mission==='crystals'&&S.gems===12)toast('All crystals found!')}}
-   ui.obj.textContent=objText();if(missionDone(mission,S))end(true)}else if(mode==='hub')ui.obj.textContent=objText();
+   ui.obj.textContent=objText();ui.mb.style.display='none';if(missionDone(mission,S))end(true)}else if(mode==='hub'){ui.obj.textContent=objText();ui.mb.style.display=''}
   for(let i=hitFx.length-1;i>=0;i--){const f=hitFx[i];f.t-=dt;f.vy-=14*dt;f.m.position.x+=f.vx*dt;f.m.position.y+=f.vy*dt;f.m.position.z+=f.vz*dt;if(f.t<=0){scene.remove(f.m);f.m.material.dispose();hitFx.splice(i,1)}}
   rocks.forEach(r=>{r.position.y+=Math.sin(clock*.6+r.userData.p)*.01});ff.forEach((f,i)=>{const a=f[0]+clock*.25,rr=f[1];vv.set(Math.cos(a)*rr,1.2+Math.sin(clock*.8+f[2])*.8,Math.sin(a)*rr);sc.set(.07,.07,.07);m4.compose(vv,qq,sc);ffm.setMatrixAt(i,m4)});ffm.instanceMatrix.needsUpdate=true;
   crystal.rotation.y+=dt*.8;crystal.position.y=3+Math.sin(clock*1.5)*.3;drops.forEach(d=>{const k=(clock*.8+d.userData.p/10)%1;d.position.y=-k*22;d.position.x=-R_A+.4-k*.4});clouds.forEach(c=>{c.position.x+=dt*.6;if(c.position.x>130)c.position.x=-130});
@@ -5850,7 +5853,8 @@ try{
   const ty=1.6,tx=P.x,tz=P.z;const sx=shake?(Math.random()-.5)*shake*.6:0;camera.position.set(tx+Math.sin(cy)*Math.cos(cp)*camD+sx,ty+Math.sin(cp)*camD,tz+Math.cos(cy)*Math.cos(cp)*camD);camera.lookAt(tx,ty,tz);
   renderer.render(scene,camera)};
  applyQ();buildAbBtns();bridge.visible=(prof.clear.ruins||0)>0;setHud();prog(100,'Welcome!');await tick();ui.ld.style.display='none';last=performance.now();raf=requestAnimationFrame(frame);
- toast('Walk to the Mission Board to begin your legend');
+ ui.mb.onclick=()=>{if(mode==='hub'&&!panel&&!over)openBoard();else if(mode==='play')toast('Finish or abandon your mission first (⏸)')};
+ if(!Object.values(prof.clear||{}).some(v=>v>0))openBoard();else toast('Tap 📋 Missions or walk to the glowing Mission Board');
 }catch(e){if(!dead)fatal('Could not start Sky Legends: '+(e.message||e))}
 };
 })();
