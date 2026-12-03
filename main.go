@@ -12488,6 +12488,7 @@ type Ext18 struct {
 	City    map[string]*CityProf `json:"city"`
 	Sky     map[string]*SkyProf  `json:"sky"`
 	Reports []*CityReport        `json:"cityReports"`
+	Land    map[string]*CityPlot `json:"cityLand"`
 }
 
 func x18() *Ext18 {
@@ -12497,6 +12498,9 @@ func x18() *Ext18 {
 	}
 	if e.Sky == nil {
 		e.Sky = map[string]*SkyProf{}
+	}
+	if e.Land == nil {
+		e.Land = map[string]*CityPlot{}
 	}
 	return e
 }
@@ -12680,7 +12684,7 @@ func acTierHalf(t int) float64 {
 // acHalf is the half-size of the walkable square for a zone; apartments use the owner's home size.
 func acHalf(zone string, half float64) float64 {
 	if zone == "out" {
-		return 120
+		return 180
 	}
 	if strings.HasPrefix(zone, "apt:") {
 		if half > 0 {
@@ -12859,7 +12863,7 @@ func acSyncH(w http.ResponseWriter, r *http.Request) {
 			me.X, me.Z, me.R = x, z, acClamp(b.R, -7, 7)
 			if driving {
 				me.A = 10 + me.Car // the server decides which car you drive: only one you own
-			} else if b.A >= 0 && b.A <= 4 { // 0 idle, 1 walk, 2 run, 3 squat, 4 jump
+			} else if b.A >= 0 && b.A <= 5 { // 0 idle, 1 walk, 2 run, 3 squat, 4 jump, 5 swim
 				me.A = b.A
 			}
 		}
@@ -13087,6 +13091,254 @@ func acLookH(w http.ResponseWriter, r *http.Request) {
 	acMu.Unlock()
 	js(w, v)
 }
+// ---- land, businesses and the in-game account ----
+// Everything that moves coins happens here, under the global lock: the client only asks.
+type CityPlot struct {
+	Owner string `json:"owner"`
+	Biz   int    `json:"biz"`   // 0 = empty lot, otherwise an index into acBiz
+	Since int64  `json:"since"` // unix seconds income was last collected
+	Paid  int    `json:"paid"`  // coins spent on the land and building; selling returns 60%
+}
+type acPlotDef struct {
+	ID    string
+	X, Z  float64
+	Price int
+}
+
+var acBiz = []struct {
+	Name       string
+	Cost, Rate int // Rate = coins earned per hour
+}{{"", 0, 0}, {"Cafe", 300, 20}, {"Shop", 600, 50}, {"Arcade", 1100, 110}, {"Hotel", 2400, 280}, {"Cinema", 4000, 520}}
+
+const acMaxPlots = 4         // plots one player may own
+const acIncomeCap = 8 * 3600 // seconds of income that can pile up before it is collected
+
+// 18 plots, 14x14 each: 10 in the Business Park and 8 in the West Estates.
+var acPlots = func() []acPlotDef {
+	var l []acPlotDef
+	for i, x := range []float64{-60, -40, -20, 0, 20} {
+		l = append(l, acPlotDef{"p" + strconv.Itoa(i+1), x, -148, 700 + i*100})
+		l = append(l, acPlotDef{"p" + strconv.Itoa(i+6), x, -172, 600 + i*100})
+	}
+	for r, z := range []float64{-95, -70, -45, -20} {
+		for c, x := range []float64{-165, -143} {
+			l = append(l, acPlotDef{"p" + strconv.Itoa(11+r*2+c), x, z, 300 + r*50 + c*25})
+		}
+	}
+	return l
+}()
+
+func acPlotDefOf(id string) *acPlotDef {
+	for i := range acPlots {
+		if acPlots[i].ID == id {
+			return &acPlots[i]
+		}
+	}
+	return nil
+}
+func acPending(p *CityPlot) int {
+	if p.Biz <= 0 || p.Biz >= len(acBiz) {
+		return 0
+	}
+	el := now() - p.Since
+	if el < 0 {
+		el = 0
+	}
+	if el > acIncomeCap {
+		el = acIncomeCap
+	}
+	return int(el) * acBiz[p.Biz].Rate / 3600
+}
+func acLogTx(id, item string, price int) { // price > 0 is money spent, price < 0 is money earned
+	p := acProf(id)
+	p.Tx = append(p.Tx, CityTx{uid(), item, price, now()})
+	if len(p.Tx) > 60 {
+		p.Tx = p.Tx[len(p.Tx)-60:]
+	}
+}
+
+// acLandPayload is the plot list plus the caller's account. The caller holds mu.
+func acLandPayload(id string, got int) map[string]any {
+	e := x18()
+	list := make([]map[string]any, 0, len(acPlots))
+	for _, d := range acPlots {
+		m := map[string]any{"id": d.ID, "x": d.X, "z": d.Z, "price": d.Price}
+		if p := e.Land[d.ID]; p != nil {
+			name := "Player"
+			if u := S.Users[p.Owner]; u != nil && u.Username != "" {
+				name = u.Username
+			}
+			m["owner"], m["ownerName"], m["biz"] = p.Owner, name, p.Biz
+			if p.Owner == id {
+				m["pend"], m["paid"] = acPending(p), p.Paid
+			}
+		}
+		list = append(list, m)
+	}
+	return map[string]any{"plots": list, "me": acMeView(id, S.Users[id]), "got": got}
+}
+func acLandH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	js(w, acLandPayload(who.ID, 0))
+}
+func acLandBuyH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		ID string `json:"id"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	d, e := acPlotDefOf(b.ID), x18()
+	if d == nil {
+		fail(w, 404, "No such plot")
+		return
+	}
+	if e.Land[d.ID] != nil {
+		fail(w, 409, "Someone already owns this plot")
+		return
+	}
+	n := 0
+	for _, p := range e.Land {
+		if p.Owner == who.ID {
+			n++
+		}
+	}
+	if n >= acMaxPlots {
+		fail(w, 400, "You can own up to "+strconv.Itoa(acMaxPlots)+" plots")
+		return
+	}
+	u := S.Users[who.ID]
+	if !spendCoins(u, gpf(who.ID), d.Price) {
+		fail(w, 402, "Not enough Ran Coins")
+		return
+	}
+	paid := d.Price
+	if u.Admin {
+		paid = 0
+	}
+	e.Land[d.ID] = &CityPlot{Owner: who.ID, Since: now(), Paid: paid}
+	ledger(who.ID, spentAmt(u, d.Price), "city", "Amlink City land "+d.ID)
+	acLogTx(who.ID, "land:"+d.ID, d.Price)
+	save()
+	js(w, acLandPayload(who.ID, 0))
+}
+func acLandBuildH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		ID  string `json:"id"`
+		Biz int    `json:"biz"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	p := x18().Land[b.ID]
+	if p == nil || p.Owner != who.ID {
+		fail(w, 403, "That isn't your plot")
+		return
+	}
+	if b.Biz <= p.Biz || b.Biz >= len(acBiz) {
+		fail(w, 400, "Pick a bigger business")
+		return
+	}
+	u, g := S.Users[who.ID], gpf(who.ID)
+	if c := acPending(p); c > 0 { // pay out what the old business earned before it is replaced
+		g.Coins += c
+		ledger(who.ID, c, "city", "Amlink City business income "+b.ID)
+		acLogTx(who.ID, "income:"+b.ID, -c)
+	}
+	p.Since = now()
+	cost := acBiz[b.Biz].Cost - acBiz[p.Biz].Cost
+	if !spendCoins(u, g, cost) {
+		save()
+		fail(w, 402, "Not enough Ran Coins")
+		return
+	}
+	p.Biz = b.Biz
+	if !u.Admin {
+		p.Paid += cost
+	}
+	ledger(who.ID, spentAmt(u, cost), "city", "Amlink City built "+acBiz[b.Biz].Name+" on "+b.ID)
+	acLogTx(who.ID, "build:"+b.ID, cost)
+	save()
+	js(w, acLandPayload(who.ID, 0))
+}
+func acLandCollectH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		ID string `json:"id"` // a plot id, or "all"
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	total := 0
+	for id, p := range x18().Land {
+		if p.Owner != who.ID || (b.ID != "all" && b.ID != id) {
+			continue
+		}
+		total += acPending(p)
+		p.Since = now()
+	}
+	if total <= 0 {
+		fail(w, 400, "Nothing to collect yet")
+		return
+	}
+	gpf(who.ID).Coins += total
+	ledger(who.ID, total, "city", "Amlink City business income")
+	acLogTx(who.ID, "income", -total)
+	save()
+	js(w, acLandPayload(who.ID, total))
+}
+func acLandSellH(w http.ResponseWriter, r *http.Request) {
+	who := acAuth(w, r)
+	if who == nil {
+		return
+	}
+	var b struct {
+		ID string `json:"id"`
+	}
+	if !acBody(w, r, &b) {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	e := x18()
+	p := e.Land[b.ID]
+	if p == nil || p.Owner != who.ID {
+		fail(w, 403, "That isn't your plot")
+		return
+	}
+	back := p.Paid*60/100 + acPending(p)
+	delete(e.Land, b.ID)
+	if back > 0 {
+		gpf(who.ID).Coins += back
+		ledger(who.ID, back, "city", "Amlink City sold plot "+b.ID)
+		acLogTx(who.ID, "sell:"+b.ID, -back)
+	}
+	save()
+	js(w, acLandPayload(who.ID, back))
+}
+
 // acCarH selects which owned car you drive.
 func acCarH(w http.ResponseWriter, r *http.Request) {
 	who := acAuth(w, r)
@@ -13530,7 +13782,7 @@ func acJanitor() {
 func init() {
 	for path, h := range map[string]http.HandlerFunc{
 		"/api/city/join": acJoinH, "/api/city/sync": acSyncH, "/api/city/emote": acEmoteH, "/api/city/zone": acZoneH,
-		"/api/city/leave": acLeaveH, "/api/city/me": acMeH, "/api/city/look": acLookH, "/api/city/car": acCarH, "/api/city/apt": acAptH,
+		"/api/city/leave": acLeaveH, "/api/city/me": acMeH, "/api/city/look": acLookH, "/api/city/car": acCarH, "/api/city/land": acLandH, "/api/city/landbuy": acLandBuyH, "/api/city/landbuild": acLandBuildH, "/api/city/landcollect": acLandCollectH, "/api/city/landsell": acLandSellH, "/api/city/apt": acAptH,
 		"/api/city/aptview": acAptViewH, "/api/city/buy": acBuyH, "/api/city/report": acReportH, "/api/city/homes": acHomesH, "/api/city/reports": acReportsH,
 		"/api/sky/me": skMeH, "/api/sky/start": skStartH, "/api/sky/finish": skFinishH,
 	} {
