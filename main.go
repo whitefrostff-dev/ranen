@@ -12647,7 +12647,7 @@ const acCap = 10
 
 type acPlayer struct {
 	ID, Name, Zone         string
-	X, Z, R, Half          float64
+	X, Z, R, Half, Y       float64
 	A, Emote, Say          int
 	EAt, SAt               int64 // ms
 	Last, LastEmote, LastS int64 // ms
@@ -12684,7 +12684,7 @@ func acTierHalf(t int) float64 {
 // acHalf is the half-size of the walkable square for a zone; apartments use the owner's home size.
 func acHalf(zone string, half float64) float64 {
 	if zone == "out" {
-		return 180
+		return 540
 	}
 	if strings.HasPrefix(zone, "apt:") {
 		if half > 0 {
@@ -12819,6 +12819,7 @@ type acOut struct {
 	E  int     `json:"e"`
 	S  int     `json:"s"`
 	L  [5]int  `json:"l"`
+	Y  float64 `json:"y"`
 }
 
 func acSyncH(w http.ResponseWriter, r *http.Request) {
@@ -12831,6 +12832,7 @@ func acSyncH(w http.ResponseWriter, r *http.Request) {
 		Z float64 `json:"z"`
 		R float64 `json:"r"`
 		A int     `json:"a"`
+		Y float64 `json:"y"`
 	}
 	if !acBody(w, r, &b) {
 		return
@@ -12861,6 +12863,7 @@ func acSyncH(w http.ResponseWriter, r *http.Request) {
 			fix = map[string]float64{"x": me.X, "z": me.Z}
 		} else {
 			me.X, me.Z, me.R = x, z, acClamp(b.R, -7, 7)
+			me.Y = acClamp(b.Y, 0, 4)
 			if driving {
 				me.A = 10 + me.Car // the server decides which car you drive: only one you own
 			} else if b.A >= 0 && b.A <= 5 { // 0 idle, 1 walk, 2 run, 3 squat, 4 jump, 5 swim
@@ -12894,7 +12897,7 @@ func acSyncH(w http.ResponseWriter, r *http.Request) {
 		if ms-q.SAt > 5000 {
 			s = -1
 		}
-		out = append(out, acOut{id, q.Name, acR2(q.X), acR2(q.Z), acR2(q.R), q.A, e, s, q.Look})
+		out = append(out, acOut{id, q.Name, acR2(q.X), acR2(q.Z), acR2(q.R), q.A, e, s, q.Look, acR2(q.Y)})
 	}
 	js(w, map[string]any{"t": ms, "fix": fix, "n": len(rm.P), "here": len(out) + 1, "p": out})
 }
@@ -12950,7 +12953,7 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "Unknown place")
 			return
 		}
-	} else if z != "out" && z != "mall" && z != "cafe" && z != "show" {
+	} else if z != "out" && z != "mall" && z != "cafe" && z != "show" && !acPub[z] {
 		fail(w, 400, "Unknown place")
 		return
 	}
@@ -12992,7 +12995,7 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 		d := acDoors["apt"]
 		off := 3.0
 		for k, v := range acDoors { // leaving a building puts you at its own door
-			if p.Zone == k || (strings.HasPrefix(p.Zone, "apt:") && k == "apt") {
+			if p.Zone == k || ((strings.HasPrefix(p.Zone, "apt:") || acPub[p.Zone]) && k == "apt") {
 				d = v
 				if k == "show" {
 					off = -3 // the showroom faces the plaza (north)
@@ -13006,16 +13009,17 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 			door = "apt"
 		}
 		d := acDoors[door]
-		if p.Zone != "out" || math.Hypot(p.X-d[0], p.Z-d[1]) > 8 { // you must be at the door
+		if !acEnterOK(z, p, d) { // you must be at the door
 			fail(w, 400, "Walk up to the door first")
 			return
 		}
-		if acCount(z, rm, owner != "", who.ID) >= acCap { // every home / place holds 10 players
+		if acCount(z, rm, owner != "", who.ID) >= acCapFor(z) { // every home / place holds 10 players (the lobby holds 30)
 			fail(w, 409, "This place is full (10 players). Try again in a moment")
 			return
 		}
 		p.Zone, p.X, p.Z, p.A, p.Half = z, 0, acHalf(z, half)-2, 0, half
 	}
+	p.Y = 0
 	p.Last = time.Now().UnixMilli()
 	js(w, map[string]any{"zone": p.Zone, "x": p.X, "z": p.Z})
 }
@@ -13847,4 +13851,30 @@ func acRewardH(w http.ResponseWriter, r *http.Request) {
 	acLogTx(who.ID, b.Kind, -got)
 	save()
 	js(w, map[string]any{"got": got, "coins": gpf(who.ID).Coins})
+}
+
+
+// ---------- Amlink Heights: lobby + named public apartments ----------
+var acPub = map[string]bool{"lobby": true, "skyline": true, "sunset": true, "party": true, "den": true, "roof": true}
+
+func acCapFor(z string) int {
+	if z == "lobby" {
+		return 30
+	}
+	return acCap
+}
+
+// acEnterOK: the lobby opens from the building door (or from inside a home / named apartment), named apartments open from the lobby.
+func acEnterOK(z string, p *acPlayer, d [2]float64) bool {
+	ad := acDoors["apt"]
+	nearApt := p.Zone == "out" && math.Hypot(p.X-ad[0], p.Z-ad[1]) <= 8
+	switch {
+	case z == "lobby":
+		return nearApt || (p.Zone != "lobby" && (acPub[p.Zone] || strings.HasPrefix(p.Zone, "apt:")))
+	case acPub[z]:
+		return p.Zone == "lobby"
+	case strings.HasPrefix(z, "apt:"):
+		return nearApt || p.Zone == "lobby"
+	}
+	return p.Zone == "out" && math.Hypot(p.X-d[0], p.Z-d[1]) <= 8
 }
