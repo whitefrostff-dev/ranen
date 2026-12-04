@@ -5147,7 +5147,7 @@ const CAT={ // must mirror the server catalog (prices are enforced by the server
  car:CARS.map(c=>[c.n,c.p])};
 const KINDS=['skin','hair','top','bottom','acc'],TH=[7,10,13];
 const esc=s=>String(s).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
-const DOORS={mall:[-34,-13,'Enter Mall'],cafe:[30,-15,'Enter Café'],show:[36,17,'Enter Showroom'],apt:[0,-36,'Enter Amlink Heights 🏢']};
+const DOORS={mall:[-34,-13,'Enter Mall'],cafe:[30,-15,'Enter Café'],show:[36,17,'Enter Showroom'],gear:[-60,-15,'Enter Gear Store'],apt:[0,-36,'Enter Amlink Heights 🏢']};
 const $=(s,r)=>(r||document).querySelector(s);
 
 window.AMLINK_CITY=async function(){
@@ -5442,7 +5442,7 @@ try{
   const bld=(name,cx,cz,w,h,d,color,doorX,doorZ,txt,sbg,face)=>{face=face||1;const m=new THREE.MeshLambertMaterial({color,map:windows.clone()});m.map.wrapS=m.map.wrapT=THREE.RepeatWrapping;m.map.repeat.set(Math.round(w/3),Math.round(h/3.2));m.map.needsUpdate=true;const b=mesh(G.box,m,w,h,d,cx,h/2,cz,g);shadowOn(b);
    bx(w+.6,.5,d+.6,0x4a4f5a,cx,h+.25,cz,g);addDoor(W,doorX,doorZ,face<0?Math.PI:0,2.4,3.2);const s=sign(txt,sbg,'#fff',Math.min(w-2,9),1.6);s.position.set(doorX,4.9,doorZ+.2*face);if(face<0)s.rotation.y=Math.PI;g.add(s);
    W.col.push({x0:cx-w/2,x1:cx+w/2,z0:cz-d/2,z1:cz+d/2,h:h+1});return b};
-  bld('mall',-34,-22,24,9,16,0xe8b4b8,-34,-13.9,'AMLINK MALL','#7a2e4a');bld('cafe',30,-22,16,7,12,0xf2d7a1,30,-15.9,'CAFÉ','#6b3f1d');
+  bld('mall',-34,-22,24,9,16,0xe8b4b8,-34,-13.9,'AMLINK MALL','#7a2e4a');bld('cafe',30,-22,16,7,12,0xf2d7a1,30,-15.9,'CAFÉ','#6b3f1d');bld('gear',-60,-22,14,7,12,0x9fb2c8,-60,-15.9,'AMLINK GEAR','#101216');
   bld('apt',0,-44,22,26,14,0xb7c4d6,0,-36.9,'APARTMENTS','#2c3e66');bld('show',36,24,20,8,14,0xcfe3ee,36,16.9,'CAR SHOWROOM','#14507a',-1);
   prog(60,'Planting the park…');await tick();
   // park: pond + instanced trees + benches
@@ -5693,7 +5693,7 @@ try{
  let camD=7.5,FY=0,BY=0,dance=null,bounce=null,beatOn=false,beatT=0,beatN=0,vh=null,ride=null,wp=null,parked=null,autoRun=false,clm=null,_sT=0,_wT=0,_eng=null,_ww=false,_lt=0;
  const enterWorld=(name)=>{cur=worlds[name];FY=0;BY=0;dance=null;bounce=null;Object.values(worlds).forEach(w=>w.g.visible=w===cur);colliders=cur.col;points=cur.pts;zone=name==='apt'?zone:name;scene.fog.near=name==='out'?30:200;scene.fog.far=name==='out'?QS[Q].fog:400;scene.fog.color.set((name==='out'||name==='roof')?0xcfe3f2:0x1b2230);scene.background=(name==='out'||name==='roof')?skyTex:intCol;
   remote.forEach(r=>{scene.remove(r.g)});remote.clear();ui.zn.textContent=zoneName();$('.b-car',root).style.display=name==='out'?'':'none';if(name!=='out'&&drv)stopDrive()};
- const zoneName=()=>zone==='out'?areaName():zone==='mall'?'Mall':zone==='cafe'?'Café':zone==='show'?'Car Showroom':(ZN[zone]||'Apartment');
+ const zoneName=()=>zone==='out'?areaName():zone==='mall'?'Mall':zone==='cafe'?'Café':zone==='show'?'Car Showroom':zone==='gear'?'Gear Store':(ZN[zone]||'Apartment');
  let moving=false;
  const go=async(z)=>{if(moving)return;moving=true;try{if(drv){stopDrive();await new Promise(r=>setTimeout(r,140));try{await api('sync',{x:+pos.x.toFixed(2),z:+pos.z.toFixed(2),r:+pos.h.toFixed(2),a:0})}catch(e){}}
    let d=null,own='',mineApt=false;if(z.startsWith('apt:')){const o=z.slice(4);mineApt=o===me.me;d=mineApt?me:await api('aptview?owner='+encodeURIComponent(o));own=mineApt?'':d.name}
@@ -5793,7 +5793,7 @@ try{
  const drawMM=()=>{if(!mapC||zone!=='out'){mmEl.style.display='none';return}mmEl.style.display='';const W2=mmEl.width,sp=120,cx=(pos.x+540)/2,cz=(pos.z+540)/2;mmc.fillStyle='#0b1320';mmc.fillRect(0,0,W2,W2);mmc.imageSmoothingEnabled=false;mmc.drawImage(mapC,cx-sp/2,cz-sp/2,sp,sp,0,0,W2,W2);
   const k=W2/240,P=(x,z)=>[(x-pos.x)*k+W2/2,(z-pos.z)*k+W2/2];dots(mmc,P);
   if(wp){const a=P(wp.x,wp.z),m=W2/2-8,dx=a[0]-W2/2,dz=a[1]-W2/2,mx=Math.max(Math.abs(dx),Math.abs(dz));let X=a[0],Y=a[1];if(mx>m){X=W2/2+dx/mx*m;Y=W2/2+dz/mx*m}mmc.fillStyle='#ef4444';mmc.beginPath();mmc.arc(X,Y,6,0,7);mmc.fill();mmc.strokeStyle='#fff';mmc.lineWidth=2;mmc.stroke()}
-  arrow(mmc,W2/2,W2/2,pos.h,9);mmc.fillStyle='#fff';mmc.font='bold 11px sans-serif';mmc.fillText('N',W2-12,14);
+  arrow(mmc,W2/2,W2/2,pos.h,9);if(CXH.mm)CXH.mm(mmc,P);mmc.fillStyle='#fff';mmc.font='bold 11px sans-serif';mmc.fillText('N',W2-12,14);
   if(wp){mmw.textContent='📍 '+Math.round(Math.hypot(wp.x-pos.x,wp.z-pos.z))+' m'}};
  const openMap=()=>{if(root.querySelector('.fmp')||zone!=='out')return;buildMap();const d=document.createElement('div');d.className='fmp';d.innerHTML='<b>🗺 Amlink Map — tap anywhere to set a waypoint</b><canvas width="540" height="540"></canvas><div class="chips">'+POIS.map((p,i)=>`<button data-i="${i}">${p[0]} ${p[1]}</button>`).join('')+'</div><button class="cls">Close</button>';root.append(d);
   const cv2=d.querySelector('canvas'),c=cv2.getContext('2d'),X=v=>(v+540)/2;
@@ -5871,13 +5871,14 @@ try{
   // context action
   let best=null,bd=1e9;for(const p of points){const d=Math.hypot(p.x-pos.x,p.z-pos.z);if(d<p.r&&d<bd&&(p.lv===undefined||(p.lv===1)===(FY>1.6))){bd=d;best=p}}if(vh&&!edit)best=vh.t==='plane'?vhPlane:vhBoat;if(ride)best=null;
   if(best!==curPt){curPt=best;ui.act.style.display=best&&!edit?'':'none';if(best)ui.act.textContent=best.label}
-  frameExtras(dt);roomFx(dt);renderer.render(scene,camera)};
+  frameExtras(dt);roomFx(dt);if(CXH.frame)CXH.frame(dt);renderer.render(scene,camera)};
  let curPt=null;const doAct=()=>{if(curPt&&!edit){fxPulse();curPt.fn()}};ui.act.onclick=doAct;
  // ---------- network ----------
- const sync=async()=>{if(dead||moving||(document.hidden&&Math.random()<.6))return;if(skip>0){skip--;return}
+ const CXH={sync:null,frame:null,mm:null,plot:null};
+  const sync=async()=>{if(dead||moving||(document.hidden&&Math.random()<.6))return;if(skip>0){skip--;return}
   try{const r=await api('sync',{x:+pos.x.toFixed(2),z:+pos.z.toFixed(2),r:+pos.h.toFixed(2),y:+FY.toFixed(2),a:pos.a>=10?10:pos.a});
-   if(fails>=2)ui.bn.style.display='none';fails=0;roomN=r.n;if(r.fix){pos.x=r.fix.x;pos.z=r.fix.z}
-   ui.zn.textContent=zoneName()+' · 👥 '+(zone.startsWith('apt:')||ZN[zone]?r.here:r.n)+'/10'+(code&&zone==='out'?' · '+code:'');
+   if(fails>=2)ui.bn.style.display='none';fails=0;roomN=r.n;if(r.fix){pos.x=r.fix.x;pos.z=r.fix.z}if(CXH.sync)CXH.sync(r);
+   ui.zn.textContent=zoneName()+' · 👥 '+(zone.startsWith('apt:')||ZN[zone]?r.here:r.n)+'/'+(zone==='out'?15:10)+(code&&zone==='out'?' · '+code:'');
    const seen=new Set();for(const p of r.p){seen.add(p.id);let a=remote.get(p.id);const sig=p.l.join(',');
     if(a&&a.sig!==sig){scene.remove(a.g);remote.delete(p.id);a=null}
     if(!a){const g=makeAvatar(p.l);g.userData.pid=p.id;g.position.set(p.x,0,p.z);const nm=label(p.n,.5);nm.position.y=2.5;g.add(nm);scene.add(g);a={g,nm,id:p.id,sig,name:p.n,tx:p.x,tz:p.z,th:p.r,a:p.a,e:-1,s:-1,b:null,bt:0};remote.set(p.id,a)}
@@ -5942,7 +5943,7 @@ try{
   hook('data-buy',async()=>{if(!await confirmBox(`Buy plot ${n} for <b>🪙 ${fmt(pl.price)}</b>?`,'Buy'))return;if(await landAct('landbuy',{id}))openPlot(id)});
   hook('data-bd',async(el)=>{const k=+el.dataset.bd;if(!await confirmBox(`${bz?'Upgrade to':'Build a'} <b>${BIZ[k].n}</b> for <b>🪙 ${fmt(BCOST[k]-BCOST[bz])}</b>?`,'Confirm'))return;if(await landAct('landbuild',{id,biz:k}))openPlot(id)});
   hook('data-col',async()=>{if(await landAct('landcollect',{id}))openPlot(id)});
-  hook('data-sell',async()=>{if(!await confirmBox('Sell this plot? You get 60% of what you paid back.','Sell'))return;if(await landAct('landsell',{id}))closePanel()})}
+  hook('data-sell',async()=>{if(!await confirmBox('Sell this plot? You get 60% of what you paid back.','Sell'))return;if(await landAct('landsell',{id}))closePanel()});if(CXH.plot)CXH.plot(id,pl,mn,p)}
  function openAccount(){if(!me)return;const mine=landList.filter(x=>x.owner===me.me),inc=mine.reduce((s,x)=>s+(BRATE[x.biz||0]||0),0),pend=mine.reduce((s,x)=>s+(x.pend||0),0),tx=(me.tx||[]).slice().reverse().slice(0,12);
   const p=openPanel(`<div class="row" style="justify-content:space-between"><b>💳 My account</b><button class="cx">Close</button></div>
   <div class="ms"><div><b style="font-size:22px">🪙 ${fmt(me.coins)}</b><br><small>Ran Coins balance</small></div></div>
@@ -5963,7 +5964,7 @@ try{
   $('.cx',p).onclick=closePanel;p.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{Q=b.dataset.q;put('amc_q',Q);applyQ();$('.b-st',root).click();toast('Graphics: '+Q)});
   $('.nm',p).onclick=()=>{showNames=!showNames;put('amc_names',showNames);closePanel()};
   $('.cf',p).onclick=()=>{followCam=!followCam;put('amc_follow',followCam);closePanel();toast('Camera follows turning: '+(followCam?'On':'Off'))};
-  $('.pub',p).onclick=()=>rejoin('');$('#amc-new',p).onclick=()=>{const c=prompt('Room code (3-8 letters or numbers). Friends who enter the same code share your room, up to 10 players.');if(c!==null)rejoin(c)};
+  $('.pub',p).onclick=()=>rejoin('');$('#amc-new',p).onclick=()=>{const c=prompt('Room code (3-8 letters or numbers). Friends who enter the same code share your room, up to 15 players.');if(c!==null)rejoin(c)};
   $('.ma',p).onclick=()=>{if(zone.startsWith('apt:')&&zone==='apt:'+me.me)startEdit();else{closePanel();toast('Go inside your home (Apartments door) to edit it.')}};
   const um=$('.um',p);if(um)um.onclick=()=>{muted.clear();put('amc_mute',[]);closePanel()}};
  const openHomes=async()=>{try{const list=await api('homes');const p=openPanel(`<div class="row" style="justify-content:space-between"><b>🏘 Residents' homes</b><button class="cx">Close</button></div>${list.length?list.map(h=>`<div class="row" style="justify-content:space-between;align-items:center"><span>${esc(h.name)} · ${['Studio','Loft','Penthouse'][h.tier]||'Studio'} · 👥 ${h.here}/10${h.friend?' · friend':''}</span><button class="pri" data-v="${esc(h.id)}" ${h.here>=10?'disabled':''}>Visit</button></div>`).join(''):'<small>No homes are open yet. Friends who follow you back, and anyone who turns on “Let friends visit”, appear here.</small>'}`);$('.cx',p).onclick=closePanel;p.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{closePanel();go('apt:'+b.dataset.v)})}catch(e){toast(e.message)}};
@@ -5994,6 +5995,284 @@ try{
   $('.op',p).onclick=()=>{edit.open=!edit.open;editPanel()};
   $('.cn',p).onclick=()=>{edit=null;swapApt(me,'',true);pos.x=0;pos.z=TH[me.tier||0]-2;closePanel()};
   $('.sv',p).onclick=async()=>{try{me=await api('apt',{wall:edit.wall,floor:edit.floor,open:edit.open,tier:edit.tier,items:edit.items});edit=null;swapApt(me,'',true);pos.x=0;pos.z=TH[me.tier||0]-2;closePanel();toast('Home saved ✓')}catch(e){toast(e.message)}}}
+ // ===== Amlink City expansion: HUD, phone, gear store, NPCs, companies, free-roam crime, police, airport, driver, friends =====
+ {const cx={st:null,xv:-1,seen:+store('amc_nseen',0)||0,npcs:new Map(),sys:new Map(),task:null,police:[],drv:null,riding:false,hudT:0,stT:0,catchT:0,caughtAt:0,invSeen:new Set(),wasWanted:0,crates:[],built:false,suspect:null,lastPlots:''};
+ const ESC=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const xapi=(p,b)=>api('x/'+p,b);
+ const css=document.createElement('style');css.textContent=`
+#amc .cxl{position:absolute;left:calc(env(safe-area-inset-left,0px) + 10px);top:calc(env(safe-area-inset-top,0px) + 54px);width:176px;display:flex;flex-direction:column;gap:6px;z-index:3;pointer-events:none}
+#amc .cxl>*{pointer-events:auto}
+#amc .glass{background:rgba(10,10,12,.58);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.2);border-radius:14px;padding:8px 10px;font-size:12px;line-height:1.35;box-shadow:0 4px 18px rgba(0,0,0,.35);animation:cxIn .25s ease-out}
+@keyframes cxIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+#amc .cxl b{font-size:13px}#amc .cxl small{opacity:.8}
+#amc .cxd{display:flex;gap:6px}#amc .cxd button{width:46px;height:46px;border-radius:14px;font-size:21px;padding:0;position:relative;background:rgba(10,10,12,.62);border:1px solid rgba(255,255,255,.28)}
+#amc .cxd button i{position:absolute;right:-3px;top:-3px;min-width:17px;height:17px;border-radius:9px;background:#e5484d;font:700 10px/17px system-ui;text-align:center;font-style:normal}
+#amc .cxbar{height:6px;border-radius:4px;background:rgba(255,255,255,.2);overflow:hidden;margin-top:5px}#amc .cxbar i{display:block;height:100%;width:0;background:#fff;transition:width .2s linear}
+#amc .cxw{border-color:#e5484d;box-shadow:0 0 14px rgba(229,72,77,.5)}
+#amc .cxl button.cxs2{width:100%;margin-top:5px;padding:7px 8px;font-size:12px}
+#amc .pnl .cxr{display:flex;gap:8px;align-items:center;justify-content:space-between;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:9px 10px;margin:6px 0}
+#amc .pnl .cxr>div{min-width:0;flex:1}#amc .pnl .cxr small{opacity:.75}
+#amc .pnl .cxg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+#amc .pnl .cxg button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 4px;font-size:12px;border-radius:14px;position:relative}
+#amc .pnl .cxg button span{font-size:26px}#amc .pnl .cxg button i{position:absolute;right:6px;top:6px;min-width:18px;height:18px;border-radius:9px;background:#e5484d;font:700 11px/18px system-ui;text-align:center;font-style:normal}
+#amc .pnl .cxb{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}#amc .pnl .cxb button{padding:9px 11px;font-size:13px}
+#amc .pnl .cxc2{display:inline-block;padding:2px 8px;border-radius:9px;background:rgba(255,255,255,.14);font-size:11px;margin-right:4px}
+#amc .pnl input.cxi2{width:100%;box-sizing:border-box;background:#0008;color:#fff;border:1px solid #fff4;border-radius:10px;padding:10px;font-size:15px}
+@media(max-height:560px){#amc .cxl{width:150px}}`;document.head.appendChild(css);
+ const hud=document.createElement('div');hud.className='cxl';hud.innerHTML=`<div class="glass cxc"><b class="cn"></b><br><span class="cm"></span><br><span class="cs"></span><br><small class="ca"></small></div>
+<div class="cxd"><button class="cp" aria-label="Phone">📱</button><button class="ci" aria-label="Inventory">🎒</button><button class="cf" aria-label="Friends">👥</button></div>
+<div class="glass cxw" style="display:none"></div><div class="glass cxz" style="display:none"></div><div class="glass cxa2" style="display:none"></div><div class="glass cxt" style="display:none"></div>`;root.appendChild(hud);
+ const q=(s)=>$(s,hud);
+ const money=(n)=>'🪙 '+fmt(n||0);
+ const wire=(p,sel,fn)=>p.querySelectorAll(sel).forEach(el=>el.onclick=()=>fn(el));
+ const shell=(title,html)=>{const p=openPanel(`<div class="row" style="justify-content:space-between"><b>${title}</b><button class="cxx">Close</button></div><div class="cxbody">${html||''}</div>`);$('.cxx',p).onclick=closePanel;return p};
+ const body=(p)=>$('.cxbody',p);
+ // ---------- state ----------
+ const load=async()=>{try{const s=await xapi('state');setState(s)}catch(e){}};
+ const setState=(s)=>{if(!s||!Array.isArray(s.npcs)||!Array.isArray(s.plots))return;const w=s.world||(cx.st&&cx.st.world)||[];s.world=w;cx.st=s;cx.xv=s.xv;if(me&&s.me){me.coins=s.me.coins;updBal()}
+  const fresh=(s.notes||[]).filter(n=>n.ts>cx.seen);if(fresh.length){cx.seen=Math.max(...fresh.map(n=>n.ts));put('amc_nseen',cx.seen);fresh.slice(-2).forEach(n=>{toast(n.text);if(n.kind==='alert'){try{navigator.vibrate&&navigator.vibrate(150)}catch(e){}}})}
+  for(const iv of s.invites||[]){const k=iv.from+':'+iv.ts;if(cx.invSeen.has(k))continue;cx.invSeen.add(k);confirmBox(`🎮 <b>${ESC(iv.name)}</b> invited you to play together. Join them now?`,'Join').then(ok=>{if(ok)joinFriend(iv.from)})}
+  syncWorld();hudUpdate()};
+ const act=async(path,b,okMsg)=>{try{const r=await xapi(path,b);if(r&&r.me){const w=cx.st&&cx.st.world;r.world=r.world||w;setState(r)}if(okMsg)toast(okMsg(r)||'');return r}catch(e){toast(e.message);return null}};
+ const st=()=>cx.st||{me:{},gear:[],roles:[],npcs:[],plots:[],dests:[],crime:{},air:{},notes:[],invites:[]};
+ const npcById=(id)=>st().npcs.find(n=>n.id===id);
+ const wanted=()=>(st().crime||{}).wanted||0;
+ // ---------- HUD ----------
+ const inAirport=()=>zone==='out'&&Math.hypot(pos.x+138,pos.z+137)<58;
+ const carName=(i)=>{try{return (CARS[i]&&CARS[i].n)||'Car'}catch(e){return 'Car'}};
+ function hudUpdate(){const s=st(),m=s.me||{},w=wanted(),pl=s.plots||[];
+  q('.cn').textContent=(m.name||'Player')+' · Lv '+(m.level||1);
+  q('.cm').textContent=money(me?me.coins:m.coins);
+  const act2=cx.task?cx.task.label:cx.riding?'Riding with your driver 🚕':drv?'Driving '+carName(drv.i)+' · '+Math.round(Math.abs(drv.v)*3.6)+' km/h':vh?'Piloting':pos.a===5?'Swimming':pos.a>=1&&pos.a<=2?'On the move':'Looking around';
+  q('.cs').textContent=(w>0?'🚨 Wanted '+'★'.repeat(w):'✅ All clear')+' · 📍 '+zoneName();
+  q('.ca').textContent=act2;
+  const al=(s.notes||[]).filter(n=>n.ts>cx.seen).length;
+  // crime HUD: only for players who are involved
+  const cw=q('.cxw');const involved=w>0||cx.task||cx.suspect;
+  if(involved){let h='';if(w>0){h+=`<b>🚨 Wanted ${'★'.repeat(w)}</b><br><small>Police are searching. ${cx.police.length?'Pursuit active: nearest '+Math.round(Math.min(...cx.police.map(p=>Math.hypot(p.x-pos.x,p.z-pos.z))))+' m':'Stay out of sight'} · clears in ~${(s.crime||{}).decay||0}s</small><br><small>Goal: escape, hide indoors, or pay the fine on 📱</small>`}
+   if(cx.task)h+=(h?'<br>':'')+`<b>${ESC(cx.task.label)}</b>`+(cx.task.hot?' <small>⚠ alarm triggered</small>':'');
+   if(cx.suspect&&!(w>0))h+=(h?'<br>':'')+`<b>🚔 Suspect nearby: ${ESC(cx.suspect.name)}</b><button class="cxs2 pri cxtag">Stop suspect</button>`;
+   cw.innerHTML=h;cw.style.display='';const tg=$('.cxtag',cw);if(tg)tg.onclick=tagSuspect}else cw.style.display='none';
+  // business HUD for owners
+  const bz=q('.cxz');if(pl.length){const fund=pl.reduce((a,p)=>a+p.funds,0),alerts=pl.filter(p=>p.alert).length,sec=Math.max(...pl.map(p=>p.sec));bz.style.display='';bz.style.borderColor=alerts?'#f5b942':'';
+   bz.innerHTML=`<b>🏢 ${pl.length} business${pl.length>1?'es':''}</b> <small>${money(fund)}</small><br><small>🛡 Security ${sec}/3 · ${alerts?'🚨 '+alerts+' active alert':'No alerts'}</small>`;bz.onclick=()=>openCompany()}else bz.style.display='none';
+  const bi=q('.cp');let ib=$('i',bi);if(al){if(!ib){ib=document.createElement('i');bi.appendChild(ib)}ib.textContent=al}else if(ib)ib.remove();
+  // airport HUD
+  const az=q('.cxa2');if(inAirport()){const a=s.air||{};az.style.display='';az.style.borderColor=a.status==='NORMAL'?'':'#f5b942';
+   az.innerHTML=`<b>✈ Amlink Airport</b> <small>${ESC(a.status||'NORMAL')}</small><br><small>Services: baggage shifts · cargo yard · security desk</small>${a.status&&a.status!=='NORMAL'?'<br><small>⚠ Security alert active</small>':''}`;az.onclick=()=>openAirport()}else az.style.display='none';
+  const tt=q('.cxt');if(cx.task){const el=(Date.now()-cx.task.t0)/1000,pc=Math.min(100,el/cx.task.dur*100);tt.style.display='';tt.innerHTML=`<b>⏱ ${ESC(cx.task.label)}</b><div class="cxbar"><i style="width:${pc}%"></i></div><small>${Math.max(0,Math.ceil(cx.task.dur-el))}s · stay in the area</small>`}else tt.style.display='none'}
+ // ---------- phone ----------
+ function openPhone(){const s=st(),al=(s.notes||[]).filter(n=>n.ts>cx.seen).length;
+  const apps=[['👥','Friends',openFriends],['🧑‍💼','People',openPeople],['🏢','Company',openCompany],['🎒','Inventory',openInventory],['🚕','Driver',openDriver],['🚔','Police',openPolice],['✈️','Airport',openAirport],['🔔','Alerts',openAlerts]];
+  const p=shell('📱 Amlink Phone',`<div class="cxg">${apps.map((a,i)=>`<button data-i="${i}"><span>${a[0]}</span>${a[1]}${a[1]==='Alerts'&&al?'<i>'+al+'</i>':''}</button>`).join('')}</div><small>${money(me&&me.coins)} · Lv ${(s.me||{}).level||1}</small>`);
+  wire(p,'[data-i]',el=>apps[+el.dataset.i][2]())}
+ function openAlerts(){const n=(st().notes||[]).slice().reverse();const p=shell('🔔 Alerts',n.length?n.map(x=>`<div class="cxr"><div>${ESC(x.text)}<br><small>${new Date(x.ts*1000).toLocaleTimeString()}</small></div></div>`).join(''):'<small>Nothing yet. Business, police and airport alerts show up here.</small>');cx.seen=Math.max(cx.seen,...n.map(x=>x.ts),0);put('amc_nseen',cx.seen);hudUpdate()}
+ function openInventory(){const g=st().gear.filter(x=>x.have>0);const p=shell('🎒 Inventory',(g.length?g.map(x=>`<div class="cxr"><div><b>${x.icon} ${ESC(x.name)}</b> ×${x.have}<br><small>${ESC(x.desc)}</small></div></div>`).join(''):'<small>You have no equipment yet. Visit the Amlink Gear Store.</small>')+`<small>Equipment is saved to your account and works in every lobby.</small>`)}
+ function openStore(){if(zone!=='gear'){toast('Visit the Amlink Gear Store to buy equipment');return}
+  const s=st();const p=shell('🛍 Amlink Gear',`<small>Fictional gadgets for the city's free-roam activities. Balance ${money(me&&me.coins)}</small>`+s.gear.map(x=>`<div class="cxr"><div><b>${x.icon} ${ESC(x.name)}</b> <span class="cxc2">own ${x.have}/${x.max}</span><br><small>${ESC(x.desc)}</small></div><button class="pri" data-b="${x.id}" ${x.have>=x.max?'disabled':''}>${money(x.price)}</button></div>`).join(''));
+  wire(p,'[data-b]',async el=>{const g=s.gear.find(x=>x.id===el.dataset.b);if(!await confirmBox(`Buy <b>${ESC(g.name)}</b> for <b>${money(g.price)}</b>?`,'Buy'))return;if(await act('gearbuy',{id:g.id,n:1},()=>'Purchased '+g.name))openStore()})}
+ // ---------- people (NPCs) ----------
+ const EMO={driver:'🚕',escort:'🛡',guard:'💂',manager:'👔',receptionist:'🛎',cashier:'💳',assistant:'🛍',chef:'👨‍🍳',waiter:'🍽',mechanic:'🔧',employee:'💼',air_staff:'✈',air_guard:'🛂',air_boss:'🎖'};
+ const CMDL={follow:'Follow me',escort:'Escort me',stay:'Stay here',stop:'Stop following',wait:'Wait for instructions',work:'Return to work',goto:'Go to assigned business',home:'Return to assigned location'};
+ const where=(n)=>n.plot==='airport'?'✈ Airport':n.plot?'🏢 Plot '+n.plot.slice(1):n.kind==='drv'?'🚗 Garage':'With you';
+ function npcRow(n){return `<div class="cxr"><div><b>${EMO[n.role]||'🧑'} ${ESC(n.name)}</b><br><small>${ESC(n.roleName)} · ${where(n)} · ${n.status==='unpaid'?'⚠ unpaid ('+n.owed+')':ESC(CMDL[n.cmd]||n.cmd)} · ${money(n.wage)}/h</small></div><button data-n="${n.id}">Manage</button></div>`}
+ function openPeople(){const s=st();const p=shell('🧑‍💼 My people',(s.npcs.length?s.npcs.map(npcRow).join(''):'<small>You have not hired anyone yet.</small>')+`<div class="cxb"><button class="pri" data-hire="1">➕ Hire someone</button><button data-pay="1">Pay all wages</button></div><small>Wages are charged every hour from the company till first, then from your balance. Unpaid staff stop working.</small>`);
+  wire(p,'[data-n]',el=>openNpc(el.dataset.n));wire(p,'[data-hire]',()=>openHire());wire(p,'[data-pay]',async()=>{if(await act('paywages',{},()=>'Wages settled'))openPeople()})}
+ function openHire(plotId){const s=st();const roles=s.roles.filter(r=>r.kind==='biz'||r.kind==='guard'?!!plotId||s.plots.length:true);
+  const p=shell('➕ Hire',`<small>Pick a role. Business roles need one of your businesses.</small>`+roles.map(r=>`<div class="cxr"><div><b>${EMO[r.id]||'🧑'} ${ESC(r.name)}</b><br><small>${money(r.hire)} to hire · ${money(r.wage)}/hour</small></div><button class="pri" data-r="${r.id}" data-k="${r.kind}">Hire</button></div>`).join(''));
+  wire(p,'[data-r]',async el=>{let plot=plotId||'';if(el.dataset.k==='biz'||el.dataset.k==='guard'){if(!plot){plot=await pickPlot();if(!plot)return}}
+   if(!await confirmBox(`Hire <b>${ESC(el.parentElement.querySelector('b').textContent)}</b>?`,'Hire'))return;const r=await act('hire',{role:el.dataset.r,plot},()=>'Hired!');if(r){plotId?openCompany(plotId):openPeople()}})}
+ const pickPlot=()=>new Promise(res=>{const pl=st().plots;if(!pl.length){toast('Buy land and build a business first');res('');return}if(pl.length===1){res(pl[0].id);return}
+  const p=shell('Choose a business',pl.map(x=>`<div class="cxr"><div><b>${ESC(x.bizName)} · Plot ${x.id.slice(1)}</b></div><button data-p="${x.id}">Select</button></div>`).join(''));wire(p,'[data-p]',el=>{res(el.dataset.p)})});
+ function openNpc(id){const n=npcById(id);if(!n){openPeople();return}
+  const dr=n.kind==='drv';const list=dr?[['pickup','Come pick me up'],['takehome','Take me home'],['wait','Wait here'],['stop','Stop vehicle'],['return','Return vehicle']]:Object.entries(CMDL).filter(([k])=>!((k==='work'||k==='goto'||k==='home')&&!n.plot&&k!=='home'));
+  const p=shell(`${EMO[n.role]||'🧑'} ${ESC(n.name)}`,`<div class="cxr"><div><b>${ESC(n.roleName)}</b><br><small>${where(n)} · Status: ${n.status==='unpaid'?'⚠ unpaid':'ready'} · Now: ${ESC(CMDL[n.cmd]||n.cmd)} · ${money(n.wage)}/h</small></div></div>
+  <div class="cxb">${list.map(([k,l])=>`<button data-c="${k}">${l}</button>`).join('')}</div>${dr?'<div class="cxb"><button class="pri" data-dst="1">Drive to destination…</button></div>':''}
+  <div class="cxb">${n.owed?'<button class="pri" data-pay="1">Pay wages ('+n.owed+')</button>':''}${!dr&&(n.kind==='biz'||n.kind==='guard')?'<button data-asg="1">Reassign</button>':''}<button data-dis="1">Dismiss</button></div>`);
+  wire(p,'[data-c]',el=>npcCmd(n,el.dataset.c));wire(p,'[data-dst]',()=>openDriver());
+  wire(p,'[data-pay]',async()=>{if(await act('paywages',{},()=>'Paid'))openNpc(id)});
+  wire(p,'[data-asg]',async()=>{const pl=await pickPlot();if(!pl)return;if(await act('assign',{id,plot:pl},()=>n.name+' is heading to the new workplace'))openNpc(id)});
+  wire(p,'[data-dis]',async()=>{if(!await confirmBox(`Dismiss <b>${ESC(n.name)}</b>?`,'Dismiss'))return;if(await act('dismiss',{id},()=>'Dismissed'))openPeople()})}
+ async function npcCmd(n,cmd,dest){if(n.kind==='drv'){if(!driverReady(cmd,dest))return}
+  const r=await act('cmd',{id:n.id,cmd,dest:dest||'',car:(me&&me.car)||0},(r)=>cmd==='dest'||cmd==='takehome'?'Fare paid: '+money(r.fare):n.name+': '+(CMDL[cmd]||cmd));
+  if(r){if(n.kind==='drv')driverApply(npcById(n.id),cmd,dest);closePanel()}}
+ // ---------- companies ----------
+ function openCompany(pid){const pl=st().plots;if(!pl.length){shell('🏢 Company',`<small>You don't own a business yet. Buy a plot in the Business Park or West Estates, then build a Cafe, Shop, Arcade, Hotel or Cinema.</small>`);return}
+  const x=pid?pl.find(a=>a.id===pid):null;if(!x){const p=shell('🏢 My company',pl.map(a=>`<div class="cxr"><div><b>${ESC(a.bizName)} · Plot ${a.id.slice(1)}</b> ${a.alert?'<span class="cxc2">🚨 alert</span>':''}<br><small>${money(a.funds)} in the till · 🛡 ${a.sec}/3 · 👥 ${a.staff.length} staff</small></div><button data-p="${a.id}">Open</button></div>`).join(''));wire(p,'[data-p]',el=>openCompany(el.dataset.p));return}
+  const rec=x.recover>0?`<span class="cxc2">🛡 high alert ${Math.ceil(x.recover/60)}m</span>`:'';
+  const p=shell(`🏢 ${ESC(x.bizName)} · Plot ${x.id.slice(1)}`,`<div class="cxr"><div><b>Company balance ${money(x.funds)}</b> ${rec}<br><small>Earns ${money(x.rate)}/h (staff bonus +${x.bonus}%) · Stock ${x.stock}/${x.stockCap}${x.stock<1?' ⚠ slow sales':''}</small></div><button class="pri" data-col="1">Collect</button></div>
+  <div class="cxr"><div><b>🛡 Security ${x.sec}/3</b> · guards ${x.guards}/${x.guardCap}<br><small>Higher security means fewer thefts, smaller losses and more alarms.</small></div>${x.sec<3?`<button data-sec="1">Upgrade ${money(x.secCost)}</button>`:''}</div>
+  <div class="cxr"><div><b>📦 Inventory</b><br><small>Each unit costs 🪙 5. An empty storeroom slows income by 40%.</small></div><button data-stk="10">+10</button><button data-stk="25">+25</button></div>
+  <b>Staff</b>${x.staff.length?x.staff.map(npcRow).join(''):'<br><small>No employees yet.</small>'}<div class="cxb"><button class="pri" data-hire="1">➕ Hire staff / guard</button></div>
+  <b>Security log</b>${x.inc.length?x.inc.slice().reverse().map(i=>`<div class="cxr"><div>${ESC(i.note)}${i.amt?' ('+i.amt+')':''}<br><small>${new Date(i.ts*1000).toLocaleTimeString()}</small></div></div>`).join(''):'<br><small>No incidents.</small>'}
+  <b>Recent transactions</b>${x.log.length?x.log.slice().reverse().map(i=>`<div class="cxr"><div>${ESC(i.kind)} · ${ESC(i.note)}</div><b style="color:${i.amt<0?'#e5484d':'#46c26b'}">${i.amt<0?'-':'+'}${Math.abs(i.amt)}</b></div>`).join(''):'<br><small>No transactions yet.</small>'}`);
+  wire(p,'[data-n]',el=>openNpc(el.dataset.n));wire(p,'[data-hire]',()=>openHire(x.id));
+  wire(p,'[data-col]',async()=>{try{const r=await api('landcollect',{id:x.id});me=r.me;landList=r.plots;drawLand(true);updBal();toast('+'+money(r.got));await load();openCompany(x.id)}catch(e){toast(e.message)}});
+  wire(p,'[data-sec]',async()=>{if(!await confirmBox(`Upgrade security to level ${x.sec+1} for <b>${money(x.secCost)}</b>?`,'Upgrade'))return;if(await act('sec',{plot:x.id},()=>'Security upgraded'))openCompany(x.id)});
+  wire(p,'[data-stk]',async el=>{if(await act('stock',{plot:x.id,n:+el.dataset.stk},()=>'Restocked'))openCompany(x.id)})}
+ // ---------- tasks: fictional theft attempts and airport shifts ----------
+ async function startTask(kind,target,label,use){try{const r=await xapi('actstart',{kind,target,use:use||[]});closePanel();cx.task={tok:r.tok,kind,target,t0:Date.now(),dur:r.dur,hot:r.hot,label,x:pos.x,z:pos.z,rad:9};
+   toast(r.hot?'⚠ An alarm went off! Hold your position…':'Stay in the area until the timer ends…');await load()}catch(e){toast(e.message)}}
+ async function finishTask(){const t=cx.task;cx.task=null;hudUpdate();try{const r=await xapi('actfinish',{tok:t.tok});if(r.state){r.state.world=cx.st&&cx.st.world;setState(r.state)}
+   const m=r.result==='success'||r.result==='job'?'✅ ':'⚠ ';toast(m+r.msg);const p=shell(r.result==='success'||r.result==='job'?'✅ Done':'⚠ Result',`<div class="cxr"><div>${ESC(r.msg)}</div></div>`);}catch(e){toast(e.message);load()}}
+ const plotAttack=(id,pl,p)=>{const g=st().gear,own=(k)=>(g.find(x=>x.id===k)||{have:0}).have;
+  const d=document.createElement('div');d.innerHTML=`<hr style="opacity:.2"><b>🕶 Free-roam activity</b><br><small>Fictional and optional. Odds depend on their security. Failing means a fine and a wanted level. You can't target the same player twice in an hour.</small>
+  <div class="row"><label><input type="checkbox" class="cj" ${own('jammer')?'':'disabled'}> 📡 Scrambler (${own('jammer')})</label><label><input type="checkbox" class="cd" ${own('disguise')?'':'disabled'}> 🎭 Disguise (${own('disguise')})</label></div>
+  <div class="cxb"><button data-k="cash">💰 Try the till</button><button data-k="stock" ${own('tools')?'':'disabled'}>📦 Try the stockroom ${own('tools')?'':'(needs Bypass Kit)'}</button></div>`;p.appendChild(d);
+  wire(d,'[data-k]',async el=>{const use=[];if($('.cj',d).checked)use.push('jammer');if($('.cd',d).checked)use.push('disguise');
+   if(!await confirmBox(`Attempt this at <b>@${ESC(pl.ownerName||'Player')}</b>'s business? Security may spot you.`,'Try it'))return;startTask(el.dataset.k,id,el.dataset.k==='cash'?'Breaking in: till':'Breaking in: stockroom',use)})};
+ CXH.plot=(id,pl,mn,p)=>{if(mn&&pl.biz){const d=document.createElement('div');d.innerHTML='<div class="cxb"><button class="pri">🏢 Company manager</button></div>';p.appendChild(d);$('button',d).onclick=()=>openCompany(id)}else if(!mn&&pl.owner&&pl.biz)plotAttack(id,pl,p)};
+ // ---------- police / wanted ----------
+ function openPolice(){const c=st().crime||{},w=c.wanted||0;const p=shell('🚔 Police',`<div class="cxr"><div><b>${w?'🚨 Wanted '+'★'.repeat(w):'✅ You are clear'}</b><br><small>${w?'Clears on its own in about '+c.decay+'s per star. Hiding indoors helps.':'Police only respond to incidents you cause.'}</small></div></div>
+  <div class="cxr"><div><b>Fines owed ${money(c.owe)}</b><br><small>Caught ${c.busted||0} times · ${c.heists||0} attempts</small></div><button class="pri" data-pay="1" ${c.owe>0?'':'disabled'}>Pay</button></div>
+  ${(st().gear.find(g=>g.id==='legal')||{have:0}).have?'<label><input type="checkbox" class="cl"> 📇 Use Legal Aid Card (half price)</label>':''}`);
+  wire(p,'[data-pay]',async()=>{const l=$('.cl',p);if(await act('payfine',{legal:!!(l&&l.checked)},()=>'Fine paid'))openPolice()})}
+ const spawnPolice=()=>{const a=Math.random()*6.28,d=75,x=pos.x+Math.cos(a)*d,z=pos.z+Math.sin(a)*d;const g=makeCar(0,1);g.position.set(x,0,z);bx(1.4,.22,.5,0x111111,0,2.05,0,g);const r=bx(.6,.2,.4,0xff2a2a,-.4,2.25,0,g,0xff0000),b=bx(.6,.2,.4,0x2a5cff,.4,2.25,0,g,0x0033ff);scene.add(g);const l=label('🚔 Police',.5);l.position.y=3;g.add(l);cx.police.push({g,x,z,h:0,r,b,t:0,stuck:0,lx:x,lz:z})};
+ const clearPolice=()=>{cx.police.forEach(p=>scene.remove(p.g));cx.police=[]};
+ function policeStep(dt){const w=wanted();if(zone!=='out'||w<=0){if(cx.police.length)clearPolice();cx.catchT=0;return}
+  const want=w>=3?2:1;while(cx.police.length<want)spawnPolice();let near=1e9;
+  for(const p of cx.police){const dx=pos.x-p.x,dz=pos.z-p.z,d=Math.hypot(dx,dz);near=Math.min(near,d);const sp=Math.min(drv?20:10.5,8+w*1.6),th=Math.atan2(dx,dz);let dh=th-p.h;while(dh>Math.PI)dh-=6.283;while(dh<-Math.PI)dh+=6.283;p.h+=dh*Math.min(1,dt*3);
+   if(d>3.2){let[nx,nz]=resolve(p.x+Math.sin(p.h)*sp*dt,p.z+Math.cos(p.h)*sp*dt,1.7,0);if(Math.hypot(nx-p.lx,nz-p.lz)<.05)p.stuck+=dt;else{p.stuck=0;p.lx=nx;p.lz=nz}p.x=nx;p.z=nz}
+   if(p.stuck>2.5||d>170){const a=Math.random()*6.28;p.x=pos.x+Math.cos(a)*70;p.z=pos.z+Math.sin(a)*70;p.stuck=0}
+   p.g.position.set(p.x,0,p.z);p.g.rotation.y=p.h;p.t+=dt;p.r.visible=Math.floor(p.t*4)%2===0;p.b.visible=!p.r.visible}
+  const spd=Math.abs(cx.riding&&cx.drv?cx.drv.v:drv?drv.v:0);if(near<4.5&&spd<5){cx.catchT+=dt}else cx.catchT=Math.max(0,cx.catchT-dt);
+  if(cx.catchT>3&&Date.now()-cx.caughtAt>8000){cx.caughtAt=Date.now();cx.catchT=0;xapi('caught',{}).then(r=>{if(r&&r.me){r.world=cx.st&&cx.st.world;setState(r)}toast('🚔 Busted! Your fine was paid and the pursuit is over.');clearPolice()}).catch(e=>toast(e.message))}}
+ async function tagSuspect(){const s=cx.suspect;if(!s)return;try{const r=await xapi('tag',{id:s.id});r.world=cx.st&&cx.st.world;setState(r);toast('🚔 Suspect stopped'+(r.bounty?' · bounty '+money(r.bounty):''))}catch(e){toast(e.message)}}
+ // ---------- NPC bodies in the world ----------
+ const hashOf=(s)=>{let h=7;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h};
+ const LOOK={driver:[2,2,1,1,0],escort:[1,0,3,2,0],guard:[3,0,4,2,0],air_guard:[3,0,4,2,0],manager:[1,1,2,1,0],air_boss:[2,0,4,3,2]};
+ const lookFor=(role,id)=>LOOK[role]||(()=>{const h=hashOf(id);return[h%6,(h>>3)%5,(h>>6)%5,(h>>9)%6,0]})();
+ const makeBody=(role,id,name)=>{const g=makeAvatar(lookFor(role,id));const nm=label((EMO[role]||'🧑')+' '+name,.5);nm.position.y=2.5;g.add(nm);g.visible=false;scene.add(g);return g};
+ const postFor=(n,w)=>{const h=hashOf(n.id);if(n.plot==='airport')return{x:-146+(h%9)*1.6,z:-127.4-((h>>4)%2)*1.1};if(n.plot){const side=((h>>2)%7)-3;return{x:w.px+side*1.7,z:w.pz+5.6}}return{x:4,z:-31.5}};
+ function syncWorld(){const list=(st().world||[]).filter(n=>!(n.kind==='drv'&&n.cmd!=='home'));const keep=new Set();
+  for(const w of list){keep.add(w.id);let o=cx.npcs.get(w.id);if(!o){o={id:w.id,g:makeBody(w.role,w.id,w.name),x:0,z:0,h:0,init:false,slot:0,pt:null};cx.npcs.set(w.id,o);
+    o.pt={x:0,z:0,r:2.8,label:'💬 '+w.name,fn:()=>openNpcHud(o.id),cxn:1};if(worlds.out)worlds.out.pts.push(o.pt)}
+   o.n=w;if(!o.init){let sx=pos.x,sz=pos.z;const post=w.px!==undefined;if(post){const p=postFor(w,w);sx=p.x;sz=p.z}else if(w.ox!==undefined&&w.owner!==me.me){sx=w.ox;sz=w.oz}if(w.cmd==='stay'||w.cmd==='stop'||w.cmd==='wait'){sx=w.x;sz=w.z}o.x=sx+(post?0:-2);o.z=sz+(post?0:-2);o.init=true}}
+  cx.npcs.forEach((o,id)=>{if(!keep.has(id)){scene.remove(o.g);const i=worlds.out.pts.indexOf(o.pt);if(i>=0)worlds.out.pts.splice(i,1);cx.npcs.delete(id)}});
+  let k=0;cx.npcs.forEach(o=>{if(o.n.owner===me.me&&(o.n.cmd==='follow'||o.n.cmd==='escort'))o.slot=k++})}
+ const ownerPos=(n)=>{if(n.owner===me.me)return{x:pos.x,z:pos.z,h:pos.h};const r=remote.get(n.owner);return r?{x:r.g.position.x,z:r.g.position.z,h:r.g.rotation.y}:(n.ox!==undefined?{x:n.ox,z:n.oz,h:0}:null)};
+ function npcStep(o,dt){const n=o.n,g=o.g;const dd=Math.hypot(o.x-pos.x,o.z-pos.z);const fol=n.cmd==='follow'||n.cmd==='escort';
+  g.visible=(zone==='out'||(fol&&n.owner===me.me))&&dd<130;if(!g.visible)return;
+  let tx=o.x,tz=o.z,sp=0,face=null;const post=n.px!==undefined||n.status==='unpaid';
+  if(fol&&!post){const op=ownerPos(n);if(op){const a=op.h+Math.PI+(n.cmd==='escort'?(o.slot%2?1:-1)*1.1:(o.slot-.5)*.9),rr=(n.cmd==='escort'?2.6:2.3)+o.slot*.7;tx=op.x+Math.sin(a)*rr;tz=op.z+Math.cos(a)*rr;const d=Math.hypot(tx-o.x,tz-o.z);if(d>45){o.x=tx;o.z=tz}sp=d>14?9:d>3.5?Math.min(8,2.5+d):0;if(!sp)face=op.h}}
+  else if(n.cmd==='stay'||n.cmd==='stop'||n.cmd==='wait'){tx=n.x;tz=n.z;sp=Math.hypot(tx-o.x,tz-o.z)>1.2?4:0}
+  else{const p=postFor(n,{px:n.px||0,pz:n.pz||0});tx=p.x;tz=p.z;if(n.role==='guard'&&n.status!=='unpaid'&&n.cmd!=='goto'){const ph=(clock*.12+hashOf(n.id)%10/10)%1,t2=ph<.5?ph*2:2-ph*2;tx=(n.px||0)-6.5+t2*13;tz=(n.pz||0)+6.4}const d=Math.hypot(tx-o.x,tz-o.z);sp=d>1?(n.cmd==='goto'?4.5:n.role==='guard'?1.8:3.2):0}
+  const dx=tx-o.x,dz=tz-o.z,d=Math.hypot(dx,dz);if(sp>0&&d>.05){const s=Math.min(d,sp*dt);let nx=o.x+dx/d*s,nz=o.z+dz/d*s;if(zone==='out'&&FY<1){[nx,nz]=resolve(nx,nz,.45,0)}o.x=nx;o.z=nz;face=Math.atan2(dx,dz)}
+  g.position.set(o.x,0,o.z);if(face!==null){let dh=face-g.rotation.y;while(dh>Math.PI)dh-=6.283;while(dh<-Math.PI)dh+=6.283;g.rotation.y+=dh*Math.min(1,dt*8)}
+  animAvatar(g,sp>6?2:sp>0?1:0,clock,0);if(o.pt){o.pt.x=o.x;o.pt.z=o.z}}
+ function openNpcHud(id){const n=npcById(id);if(n&&n.owner===me.me){openNpc(id);return}
+  const o=cx.npcs.get(id);toast('💬 '+(o?o.n.name+' · '+o.n.roleName:'NPC')+': "Good to see you."')}
+ // ---------- airport ----------
+ function buildAirport(){if(cx.built||!worlds.out||!(st().air||{}).staff)return;cx.built=true;const W=worlds.out,g=W.g,a=st().air;
+  for(const c of a.crates){const m=bx(1.8,1.4,1.8,0xb9895b,c.x,.7,c.z,g);bx(1.85,.18,1.85,0x2b2f38,c.x,1.4,c.z,g);bx(.3,1.2,1.9,0xffffff,c.x,.7,c.z,g);W.col.push({x0:c.x-1,x1:c.x+1,z0:c.z-1,z1:c.z+1,h:1.6});
+   const pt={x:c.x,z:c.z+2.4,r:3.2,label:'📦 Cargo crate',fn:()=>openCargo(c.id)};W.pts.push(pt);c.mesh=m;c.pt=pt}
+  cx.crates=a.crates;W.pts.push({x:a.jobX,z:a.jobZ,r:3.4,label:'🧳 Baggage shift',fn:()=>openAirport()});
+  for(const s of a.staff){const g2=makeBody(s.role==='Airport manager'?'air_boss':s.role==='Airport security'?'air_guard':'air_staff',s.id,s.name);g2.position.set(s.x,0,s.z);g2.rotation.y=s.z>-135?0:Math.PI;const pt={x:s.x,z:s.z,r:2.6,label:'💬 '+s.name,fn:()=>{if(s.id==='a1')openAirport();else toast('💬 '+s.name+' ('+s.role+'): "'+(s.role==='Airport security'?'Keep it civil near the cargo yard.':'Welcome to Amlink Airport.')+'"')}};W.pts.push(pt);cx.sys.set(s.id,{g:g2,s,pt})}}
+ function openAirport(){const a=st().air||{};const p=shell('✈ Amlink Airport',`<div class="cxr"><div><b>Status: ${ESC(a.status||'NORMAL')}</b><br><small>${a.status==='LOCKDOWN'?'Cargo yard locked for ~'+a.until+'s':a.status==='ALERT'?'Security alert for ~'+a.until+'s':'All services running'}</small></div></div>
+  <div class="cxr"><div><b>🧳 Baggage shift</b><br><small>Legal work: ${money(40)}–${money(60)} +${a.jobBonus||0}% · ${a.jobsToday||0}/8 today${a.jobLeft?' · next in '+a.jobLeft+'s':''}</small></div><button class="pri" data-job="1" ${a.jobLeft?'disabled':''}>Start</button></div>
+  <b>Cargo yard</b>${(a.crates||[]).map(c=>`<div class="cxr"><div>📦 Crate ${c.id.slice(1)}<br><small>${c.ready?'Server-managed stock available':'Restocking '+c.eta+'s'}</small></div></div>`).join('')}
+  <b>Airport team</b>${(a.staff||[]).map(s=>`<div class="cxr"><div>${ESC(s.name)}<br><small>${ESC(s.role)}</small></div></div>`).join('')}<small>Cargo theft is a fictional activity with cooldowns and daily limits. Security can raise alerts and call police.</small>`);
+  wire(p,'[data-job]',()=>{if(!inAirport()||Math.hypot(pos.x-a.jobX,pos.z-a.jobZ)>7){toast('Walk to the baggage desk at the terminal front');return}startTask('job','bag','Baggage shift')})}
+ function openCargo(id){const g=st().gear,t=(g.find(x=>x.id==='tools')||{have:0}).have,j=(g.find(x=>x.id==='jammer')||{have:0}).have,d=(g.find(x=>x.id==='disguise')||{have:0}).have;
+  const p=shell('📦 Cargo crate',`<small>Fictional cargo. Needs a Bypass Kit (${t}). Airport security may raise an alert and call police.</small><div class="row"><label><input type="checkbox" class="cj" ${j?'':'disabled'}> 📡 Scrambler (${j})</label><label><input type="checkbox" class="cd" ${d?'':'disabled'}> 🎭 Disguise (${d})</label></div><div class="cxb"><button class="pri" data-go="1" ${t?'':'disabled'}>Try it</button></div>`);
+  wire(p,'[data-go]',()=>{const use=[];if($('.cj',p).checked)use.push('jammer');if($('.cd',p).checked)use.push('disguise');startTask('cargo',id,'Cargo yard attempt',use)})}
+ // ---------- personal driver ----------
+ const RSEG=[[-180,0,100,0],[0,-180,0,85],[-154,-120,-154,0],[-176,-124,-70,-124],[-95,-160,45,-160]],RJ=[[0,0],[-154,0],[-154,-124],[0,-160]],RSJ=[[1,0],[0,3],[1,2],[2],[3]],RED=[[0,1],[1,2],[0,3]];
+ const snap=(x,z)=>{let b=null;RSEG.forEach((s,i)=>{const dx=s[2]-s[0],dz=s[3]-s[1],t=Math.max(0,Math.min(1,((x-s[0])*dx+(z-s[1])*dz)/(dx*dx+dz*dz))),px=s[0]+dx*t,pz=s[1]+dz*t,d=Math.hypot(x-px,z-pz);if(!b||d<b.d)b={x:px,z:pz,s:i,d}});return b};
+ const route=(ax,az,bx2,bz2)=>{const A=snap(ax,az),B=snap(bx2,bz2);const N=[[A.x,A.z],[B.x,B.z],...RJ],adj=N.map(()=>[]);const E=(i,j)=>{const d=Math.hypot(N[i][0]-N[j][0],N[i][1]-N[j][1]);adj[i].push([j,d]);adj[j].push([i,d])};
+  RSJ[A.s].forEach(j=>E(0,2+(Array.isArray(j)?j[0]:j)));RSJ[B.s].forEach(j=>E(1,2+(Array.isArray(j)?j[0]:j)));RED.forEach(([i,j])=>E(2+i,2+j));if(A.s===B.s)E(0,1);
+  const dist=N.map(()=>1e9),prev=N.map(()=>-1),done=N.map(()=>false);dist[0]=0;for(let it=0;it<N.length;it++){let u=-1;for(let i=0;i<N.length;i++)if(!done[i]&&(u<0||dist[i]<dist[u]))u=i;if(u<0||dist[u]>=1e9)break;done[u]=true;for(const[v,w]of adj[u])if(dist[u]+w<dist[v]){dist[v]=dist[u]+w;prev[v]=u}}
+  const path=[];for(let i=1;i>=0;i=prev[i]){path.unshift(N[i]);if(i===0)break}const pts=[[ax,az],...path,[bx2,bz2]];
+  return pts.map((p,i)=>{const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],dx=b[0]-a[0],dz=b[1]-a[1],L=Math.hypot(dx,dz)||1;return[p[0]-dz/L*2.2*(i&&i<pts.length-1?1:0),p[1]+dx/L*2.2*(i&&i<pts.length-1?1:0)]})};
+ const driverNpc=()=>st().npcs.find(n=>n.kind==='drv');
+ function driverReady(cmd,dest){const d=cx.drv;if(cmd==='pickup'){if(zone!=='out'){toast('Step outside so your driver can find you');return false}return true}
+  if(cmd==='dest'||cmd==='takehome'){if(!d||(d.state!=='waiting'&&d.state!=='stopped'&&d.state!=='riding')){toast('Call your driver first with "Come pick me up"');return false}if(!cx.riding&&Math.hypot(d.x-pos.x,d.z-pos.z)>8){toast('Walk to your driver\'s car first');return false}}
+  return true}
+ function driverApply(n,cmd,dest){if(!n)return;let d=cx.drv;
+  if(cmd==='pickup'){if(d)scene.remove(d.g);const g=makeCar(n.car||0,1);const l=label('🚕 '+n.name,.5);l.position.y=3;g.add(l);scene.add(g);const home=[0,-30];g.position.set(home[0],0,home[1]);cx.drv=d={g,x:home[0],z:home[1],h:0,v:0,route:route(home[0],home[1],pos.x+3,pos.z+3),i:0,state:'toPlayer',name:n.name,pt:null};
+   d.pt={x:0,z:0,r:3.4,label:'🚕 Get in',fn:()=>boardCar(),cxn:1};worlds.out.pts.push(d.pt);toast('🚕 '+n.name+' is on the way');return}
+  if(!d)return;
+  if(cmd==='dest'||cmd==='takehome'){const k=cmd==='takehome'?'home':dest,t=st().dests.find(x=>x.key===k);if(!t)return;if(!cx.riding)boardCar();d.route=route(d.x,d.z,t.x,t.z);d.i=0;d.state='riding';d.dest=t.name;toast('🚕 Heading to '+t.name)}
+  else if(cmd==='wait'){d.state=cx.riding?'stopping':'waiting';d.after='wait'}
+  else if(cmd==='stop'){d.state='stopped';d.route=null}
+  else if(cmd==='return'){if(cx.riding){d.state='stopping';d.after='return'}else sendHome(d)}}
+ function boardCar(){const d=cx.drv;if(!d||cx.riding)return;if(Math.hypot(d.x-pos.x,d.z-pos.z)>9){toast('Move closer to the car');return}cx.riding=true;myAv.visible=false;toast('🚕 You are in the car')}
+ function leaveCar(d){cx.riding=false;myAv.visible=true;const r=d.h-Math.PI/2;let[nx,nz]=resolve(d.x+Math.sin(r)*3,d.z+Math.cos(r)*3,.45,0);pos.x=nx;pos.z=nz;pos.a=0}
+ function sendHome(d){d.route=route(d.x,d.z,0,-30);d.i=0;d.state='returning'}
+ function removeDriver(){const d=cx.drv;if(!d)return;if(cx.riding){cx.riding=false;myAv.visible=true}scene.remove(d.g);const i=worlds.out.pts.indexOf(d.pt);if(i>=0)worlds.out.pts.splice(i,1);cx.drv=null}
+ function driveStep(dt){const d=cx.drv;if(!d)return;d.g.visible=zone==='out';
+  if(zone!=='out'){if(cx.riding){cx.riding=false;myAv.visible=true}return}
+  const moving=d.state==='toPlayer'||d.state==='riding'||d.state==='returning'||d.state==='stopping';let tv=0;
+  if(moving&&d.route&&d.i<d.route.length){const tgt=d.route[d.i],dx=tgt[0]-d.x,dz=tgt[1]-d.z,dist=Math.hypot(dx,dz);const last=d.i===d.route.length-1,rem=last?dist:Math.hypot(d.route[d.route.length-1][0]-d.x,d.route[d.route.length-1][1]-d.z);
+   tv=Math.min(11,Math.max(last?1.2:3.5,rem*.8));if(d.state==='stopping')tv=0;
+   const th=Math.atan2(dx,dz);let dh=th-d.h;while(dh>Math.PI)dh-=6.283;while(dh<-Math.PI)dh+=6.283;d.h+=Math.max(-2.8*dt,Math.min(2.8*dt,dh));if(Math.abs(dh)>.9)tv=Math.min(tv,3);
+   // brake for people and cars right in front
+   const fx=Math.sin(d.h),fz=Math.cos(d.h);const near=(x,z)=>{const rx=x-d.x,rz=z-d.z,f=rx*fx+rz*fz,s=Math.abs(rx*fz-rz*fx);return f>0&&f<7&&s<2.4};
+   let blocked=false;remote.forEach(r=>{if(near(r.g.position.x,r.g.position.z))blocked=true});if(!cx.riding&&near(pos.x,pos.z))blocked=true;cx.police.forEach(p=>{if(near(p.x,p.z))blocked=true});if(blocked)tv=0;
+   if(dist<(last?1.6:2.6))d.i++}
+  else if(moving&&d.route&&d.i>=d.route.length){tv=0}
+  d.v+=(tv-d.v)*Math.min(1,dt*2.5);d.x+=Math.sin(d.h)*d.v*dt;d.z+=Math.cos(d.h)*d.v*dt;d.g.position.set(d.x,0,d.z);d.g.rotation.y=d.h;
+  if(d.state==='toPlayer'&&d.route&&d.i>=d.route.length&&d.v<.5){d.state='waiting';toast('🚕 Your driver has arrived')}
+  if(d.state==='riding'&&d.route&&d.i>=d.route.length&&d.v<.5){d.state='waiting';if(cx.riding){leaveCar(d);toast('🚕 You have arrived'+(d.dest?' at '+d.dest:''))}}
+  if(d.state==='stopping'&&d.v<.4){d.state='waiting';if(cx.riding)leaveCar(d);if(d.after==='return')sendHome(d);d.after=null}
+  if(d.state==='returning'&&d.route&&d.i>=d.route.length&&d.v<.5){removeDriver();toast('🚕 Vehicle returned to the garage');return}
+  if(d.pt){d.pt.x=d.x;d.pt.z=d.z;d.pt.label=cx.riding?'🚕 Get out':'🚕 Get in';d.pt.fn=cx.riding?()=>{if(d.v>1){toast('Wait until the car slows down');return}leaveCar(d)}:()=>boardCar()}}
+ function openDriver(){const n=driverNpc(),s=st();if(!n){const p=shell('🚕 Personal driver',`<small>Hire a driver to pick you up, take you across the city and park safely. ${money(300)} to hire, ${money(12)}/hour.</small><div class="cxb"><button class="pri" data-h="1">Hire a driver</button></div>`);wire(p,'[data-h]',async()=>{if(await act('hire',{role:'driver'},()=>'Driver hired'))openDriver()});return}
+  const d=cx.drv;const p=shell('🚕 '+ESC(n.name),`<div class="cxr"><div><b>${d?'Car '+(d.state==='toPlayer'?'on the way':d.state==='riding'?'driving you'+(d.dest?' to '+ESC(d.dest):''):d.state==='returning'?'returning':'ready here'):'At the garage'}</b><br><small>Fares ${money(10)}–${money(60)} by distance · wages ${money(n.wage)}/h${n.status==='unpaid'?' · ⚠ unpaid':''}</small></div></div>
+  <div class="cxb"><button class="pri" data-c="pickup">Come pick me up</button><button data-c="takehome">Take me home</button><button data-c="wait">Wait here</button><button data-c="stop">Stop vehicle</button><button data-c="return">Return vehicle</button></div>
+  <b>Drive to destination</b><div class="cxb">${s.dests.map(x=>`<button data-d="${x.key}">${ESC(x.name)}</button>`).join('')}</div>`);
+  wire(p,'[data-c]',el=>npcCmd(n,el.dataset.c));wire(p,'[data-d]',el=>npcCmd(n,'dest',el.dataset.d))}
+ // ---------- friends, invites, matchmaking ----------
+ async function joinFriend(id){try{const j=await api('x/joinfriend',{id});if(j.same){toast('You are already in the same lobby');return}code=j.code||'';roomN=j.n;pos.x=j.x;pos.z=j.z;zone='out';enterWorld('out');closePanel();toast('Joined your friend'+(code?' in room '+code:''));load()}catch(e){toast(e.message)}}
+ const newCode=()=>{const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let c='';for(let i=0;i<5;i++)c+=a[Math.floor(Math.random()*a.length)];return c};
+ const shareText=(c)=>'Join me in Amlink City! Open Amlink → Amlink City → 👥 Friends → enter room code '+c;
+ async function openFriends(){const p=shell('👥 Play with friends','<small>Loading…</small>');let f;try{f=await xapi('friends')}catch(e){toast(e.message);closePanel();return}f.friends=f.friends||[];f.incoming=f.incoming||[];f.sent=f.sent||[];f.invites=f.invites||[];f.cap=f.cap||15;
+  if(!p.isConnected)return;
+  body(p).innerHTML=`<div class="cxr"><div><b>You're in: ${code?'Room '+ESC(code):'Public lobby'}</b><br><small>${roomN||1}/${f.cap} players · NPCs don't count</small></div></div>
+  <div class="cxb"><button class="pri" data-q="1">⚡ Quick match</button><button data-n="1">➕ Create private room</button>${code?'<button data-s="1">📤 Share code</button>':''}</div>
+  <div class="row"><input class="cxi2" id="cxcode" placeholder="Room code (3–8 letters/numbers)" maxlength="8" style="flex:1"><button data-j="1">Join</button></div>
+  ${f.invites.length?'<b>Invites</b>'+f.invites.map(i=>`<div class="cxr"><div>🎮 <b>${ESC(i.name)}</b> invited you</div><button class="pri" data-ji="${i.from}">Join</button></div>`).join(''):''}
+  <b>Friends (${f.friends.length})</b>${f.friends.length?f.friends.map(x=>`<div class="cxr"><div><b>${x.online?'🟢':'⚪'} ${ESC(x.name)}</b><br><small>${x.online?ESC(x.room)+' · '+x.here+'/'+f.cap:'Offline'}</small></div>${x.online?`<button class="pri" data-jf="${x.id}" ${x.full?'disabled':''}>${x.full?'Full':'Join'}</button><button data-iv="${x.id}">Invite</button>`:''}<button data-rm="${x.id}" title="Remove">✕</button></div>`).join(''):'<br><small>No friends yet. Friends are people who follow each other. Add one below.</small>'}
+  ${f.incoming.length?'<b>Friend requests</b>'+f.incoming.map(x=>`<div class="cxr"><div>${ESC(x.name)} wants to be friends</div><button class="pri" data-ad="${x.id}">Accept</button></div>`).join(''):''}
+  ${f.sent.length?'<b>Sent requests</b>'+f.sent.map(x=>`<div class="cxr"><div>${ESC(x.name)}<br><small>Waiting for them to accept</small></div></div>`).join(''):''}
+  <b>Add a friend</b><div class="row"><input class="cxi2" id="cxfn" placeholder="Their Amlink username" style="flex:1"><button data-af="1">Add</button></div>`;
+  wire(p,'[data-q]',()=>rejoin(''));wire(p,'[data-n]',()=>{const c=newCode();rejoin(c);try{navigator.clipboard&&navigator.clipboard.writeText(c)}catch(e){}});
+  wire(p,'[data-s]',()=>{const t=shareText(code);if(navigator.share)navigator.share({text:t}).catch(()=>{});else{try{navigator.clipboard.writeText(t);toast('Copied to clipboard')}catch(e){toast(t)}}});
+  wire(p,'[data-j]',()=>{const c=($('#cxcode',p).value||'').trim();if(c.length<3){toast('A room code is 3 to 8 letters or numbers');return}rejoin(c)});
+  wire(p,'[data-ji]',el=>joinFriend(el.dataset.ji));wire(p,'[data-jf]',el=>joinFriend(el.dataset.jf));
+  wire(p,'[data-iv]',async el=>{try{await xapi('invite',{id:el.dataset.iv});toast('Invite sent 🎮')}catch(e){toast(e.message)}});
+  wire(p,'[data-rm]',async el=>{if(!await confirmBox('Remove this friend?','Remove'))return;try{await xapi('friendremove',{id:el.dataset.rm});openFriends()}catch(e){toast(e.message)}});
+  wire(p,'[data-ad]',async el=>{try{const r=await xapi('friendadd',{id:el.dataset.ad});toast(r.msg);openFriends()}catch(e){toast(e.message)}});
+  wire(p,'[data-af]',async()=>{const nme=($('#cxfn',p).value||'').trim();if(!nme)return;try{const r=await xapi('friendadd',{name:nme});toast(r.msg);openFriends()}catch(e){toast(e.message)}})}
+ // ---------- sync hook, frame hook, minimap hook ----------
+ CXH.sync=(r)=>{if(r.xv!==undefined&&r.xv!==cx.xv){cx.xv=r.xv;load()}
+  cx.suspect=null;let bd=6;for(const p of r.p){const a=remote.get(p.id);if(!a)continue;if(p.w>0){if(!a.cxm){a.cxm=label('🚨 WANTED',.5);a.cxm.position.y=3.4;a.g.add(a.cxm)}a.cxw=p.w;if(wanted()===0&&!cx.task){const d=Math.hypot(a.tx-pos.x,a.tz-pos.z);if(d<bd){bd=d;cx.suspect={id:p.id,name:p.n}}}}else if(a.cxm){a.g.remove(a.cxm);a.cxm=null;a.cxw=0}}};
+ CXH.frame=(dt)=>{cx.hudT-=dt;
+  if(cx.riding&&drv)stopDrive();
+  if(cx.riding&&cx.drv){pos.x=cx.drv.x;pos.z=cx.drv.z;pos.h=cx.drv.h;pos.a=10;myAv.position.set(pos.x,0,pos.z)}
+  npcsFrame(dt);driveStep(dt);policeStep(dt);
+  if(cx.task){const t=cx.task,el=(Date.now()-t.t0)/1000;if(Math.hypot(pos.x-t.x,pos.z-t.z)>t.rad||zone!=='out'){cx.task=null;toast('You left the area, so the attempt fell through.');hudUpdate()}else if(el>=t.dur+.3&&!t.fin){t.fin=1;finishTask()}}
+  if(wanted()===0&&cx.wasWanted>0){toast('✅ You lost the police');cx.police.length&&clearPolice()}cx.wasWanted=wanted();
+  if(cx.hudT<=0){cx.hudT=.4;hudUpdate()}};
+ let npcAcc=0;const npcsFrame=(dt)=>{if(!cx.npcs.size)return;cx.npcs.forEach(o=>npcStep(o,dt));cx.sys.forEach(o=>{o.g.visible=zone==='out'&&Math.hypot(o.s.x-pos.x,o.s.z-pos.z)<100;if(!o.g.parent&&worlds.out)scene.add(o.g)})};
+ CXH.mm=(c,P)=>{const t=Date.now()/300|0;for(const p of cx.police){const a=P(p.x,p.z);c.fillStyle=t%2?'#ff3b3b':'#3b6bff';c.beginPath();c.arc(a[0],a[1],4,0,7);c.fill()}
+  remote.forEach(r=>{if(r.cxw>0){const a=P(r.tx,r.tz);c.fillStyle='#ff3b3b';c.beginPath();c.arc(a[0],a[1],4,0,7);c.fill();c.strokeStyle='#fff';c.lineWidth=1;c.stroke()}});
+  if(cx.drv&&zone==='out'){const a=P(cx.drv.x,cx.drv.z);c.fillStyle='#46c26b';c.fillRect(a[0]-3,a[1]-3,6,6)}
+  (st().plots||[]).forEach(pl=>{if(pl.alert&&pl.x!==undefined){const a=P(pl.x,pl.z);c.fillStyle=t%2?'#f5b942':'#fff';c.beginPath();c.arc(a[0],a[1],5,0,7);c.fill()}});
+  const ap=P(-138,-137);c.fillStyle='#fff';c.font='bold 11px sans-serif';c.fillText('✈',ap[0]-5,ap[1]+4)};
+ // ---------- gear store interior ----------
+ const buildGear=()=>{const W=room('gear',14,0x20242b,0x3a3f4a,'tile'),g=W.g;
+  for(let i=0;i<5;i++){const x=-10+i*5;bx(3.4,3,1,0x39404d,x,1.5,-13,g);for(let k=0;k<3;k++)bx(.7,.7,.7,[0x4da3ff,0xffffff,0x9aa4b2,0xe5484d,0xf5b942][(i+k)%5],x-1+k,.9+k*.9,-12.4,g,0x222222);W.col.push({x0:x-1.7,x1:x+1.7,z0:-13.5,z1:-12.5,h:3})}
+  bx(9,1.2,1.6,0x2b2f38,0,.6,-6,g);bx(9.2,.12,1.8,0xffffff,0,1.25,-6,g);W.col.push({x0:-4.5,x1:4.5,z0:-6.8,z1:-5.2,h:2});
+  const s=sign('AMLINK GEAR','#101216','#fff',6,1.1);s.position.set(0,3.6,-13.6);g.add(s);
+  const cl=makeAvatar([1,0,3,2,0]);cl.position.set(0,0,-7.6);const nm=label('🧑‍💼 Clerk',.5);nm.position.y=2.5;cl.add(nm);g.add(cl);
+  W.pts.push({x:0,z:-4.2,r:3.4,label:'Browse equipment 🛍',fn:()=>openStore()},{x:8,z:-2,r:3,label:'My inventory 🎒',fn:()=>openInventory()})};
+ try{buildGear()}catch(e){console.error('gear store',e)}
+ q('.cp').onclick=openPhone;q('.ci').onclick=openInventory;q('.cf').onclick=openFriends;
+ // quick access to friends from the room settings panel as well
+ setInterval(()=>{if(!document.hidden&&root.isConnected)load()},6000);
+ load().then(()=>{buildAirport()});setTimeout(()=>{buildAirport()},2500);
+ window.__cxDebug=cx}
  applyQ();enterWorld('out');
  prog(100,'Welcome!');await tick();ui.ld.style.display='none';last=performance.now();raf=requestAnimationFrame(frame);
  toast('Walk with the joystick · swim in the sea · 🚗 drive · 💳 tap 🪙 for your account');
