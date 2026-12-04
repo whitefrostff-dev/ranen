@@ -12489,6 +12489,7 @@ type Ext18 struct {
 	Sky     map[string]*SkyProf  `json:"sky"`
 	Reports []*CityReport        `json:"cityReports"`
 	Land    map[string]*CityPlot `json:"cityLand"`
+	X2      *CxX2                `json:"cityX2"`
 }
 
 func x18() *Ext18 {
@@ -12643,7 +12644,7 @@ func acClamp(v, lo, hi float64) float64 {
 func acR2(v float64) float64 { return math.Round(v*100) / 100 }
 
 // ---------- live rooms (memory only) ----------
-const acCap = 10
+const acCap = 15 // real players per lobby (NPCs do not count)
 
 type acPlayer struct {
 	ID, Name, Zone         string
@@ -12669,7 +12670,7 @@ var (
 )
 
 // door positions outside; a player must be near one to go in
-var acDoors = map[string][2]float64{"mall": {-34, -13}, "cafe": {30, -15}, "show": {36, 17}, "apt": {0, -36}}
+var acDoors = map[string][2]float64{"mall": {-34, -13}, "cafe": {30, -15}, "show": {36, 17}, "apt": {0, -36}, "gear": {-60, -15}}
 
 func acTierHalf(t int) float64 {
 	switch t {
@@ -12799,7 +12800,7 @@ func acJoinH(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(rm.P) >= acCap {
-		fail(w, 409, "This room is full (10 players)")
+		fail(w, 409, "This room is full (15 players)")
 		return
 	}
 	k := len(rm.P)
@@ -12820,6 +12821,7 @@ type acOut struct {
 	S  int     `json:"s"`
 	L  [5]int  `json:"l"`
 	Y  float64 `json:"y"`
+	W  int     `json:"w"` // wanted level, shown to others so they can react to an active incident
 }
 
 func acSyncH(w http.ResponseWriter, r *http.Request) {
@@ -12897,9 +12899,9 @@ func acSyncH(w http.ResponseWriter, r *http.Request) {
 		if ms-q.SAt > 5000 {
 			s = -1
 		}
-		out = append(out, acOut{id, q.Name, acR2(q.X), acR2(q.Z), acR2(q.R), q.A, e, s, q.Look, acR2(q.Y)})
+		out = append(out, acOut{id, q.Name, acR2(q.X), acR2(q.Z), acR2(q.R), q.A, e, s, q.Look, acR2(q.Y), cxLive[id]})
 	}
-	js(w, map[string]any{"t": ms, "fix": fix, "n": len(rm.P), "here": len(out) + 1, "p": out})
+	js(w, map[string]any{"t": ms, "fix": fix, "n": len(rm.P), "here": len(out) + 1, "p": out, "xv": cxVerN})
 }
 
 func acEmoteH(w http.ResponseWriter, r *http.Request) {
@@ -12953,7 +12955,7 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "Unknown place")
 			return
 		}
-	} else if z != "out" && z != "mall" && z != "cafe" && z != "show" && !acPub[z] {
+	} else if z != "out" && z != "mall" && z != "cafe" && z != "show" && z != "gear" && !acPub[z] {
 		fail(w, 400, "Unknown place")
 		return
 	}
@@ -13174,7 +13176,7 @@ func acLandPayload(id string, got int) map[string]any {
 			}
 			m["owner"], m["ownerName"], m["biz"] = p.Owner, name, p.Biz
 			if p.Owner == id {
-				m["pend"], m["paid"] = acPending(p), p.Paid
+				m["pend"], m["paid"] = cxPendX(d.ID, p)+cxBizOf(d.ID).Till, p.Paid
 			}
 		}
 		list = append(list, m)
@@ -13261,7 +13263,8 @@ func acLandBuildH(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, g := S.Users[who.ID], gpf(who.ID)
-	if c := acPending(p); c > 0 { // pay out what the old business earned before it is replaced
+	cxSettle(b.ID, p)
+	if c := cxTake(b.ID); c > 0 { // pay out what the old business earned before it is replaced
 		g.Coins += c
 		ledger(who.ID, c, "city", "Amlink City business income "+b.ID)
 		acLogTx(who.ID, "income:"+b.ID, -c)
@@ -13300,7 +13303,8 @@ func acLandCollectH(w http.ResponseWriter, r *http.Request) {
 		if p.Owner != who.ID || (b.ID != "all" && b.ID != id) {
 			continue
 		}
-		total += acPending(p)
+		cxSettle(id, p)
+		total += cxTake(id)
 		p.Since = now()
 	}
 	if total <= 0 {
@@ -13332,8 +13336,10 @@ func acLandSellH(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "That isn't your plot")
 		return
 	}
-	back := p.Paid*60/100 + acPending(p)
+	cxSettle(b.ID, p)
+	back := p.Paid*60/100 + cxTake(b.ID)
 	delete(e.Land, b.ID)
+	cxPlotGone(b.ID)
 	if back > 0 {
 		gpf(who.ID).Coins += back
 		ledger(who.ID, back, "city", "Amlink City sold plot "+b.ID)
@@ -13861,7 +13867,7 @@ func acCapFor(z string) int {
 	if z == "lobby" {
 		return 30
 	}
-	return acCap
+	return 10 // homes and shops keep their own 10-person limit
 }
 
 // acEnterOK: the lobby opens from the building door (or from inside a home / named apartment), named apartments open from the lobby.
@@ -13877,4 +13883,2240 @@ func acEnterOK(z string, p *acPlayer, d [2]float64) bool {
 		return nearApt || p.Zone == "lobby"
 	}
 	return p.Zone == "out" && math.Hypot(p.X-d[0], p.Z-d[1]) <= 8
+}
+
+// =====================================================================
+// AMLINK CITY: LIVING-CITY EXPANSION (additive module)
+// Gear store, NPC companions and staff, business management and security,
+// free-roam fictional theft, wanted status, airport and personal driver.
+// Every coin, item, NPC and theft outcome is decided here, under the global lock mu.
+// Encounters are abstract and non-graphic: timers, odds, fines, alerts.
+// =====================================================================
+
+type CxNPC struct {
+	ID    string  `json:"id"`
+	Name  string  `json:"name"`
+	Role  string  `json:"role"`
+	Owner string  `json:"owner"`
+	Plot  string  `json:"plot"` // business plot id, "airport", or "" for a personal companion
+	Cmd   string  `json:"cmd"`
+	Wage  int     `json:"wage"` // coins per hour
+	Car   int     `json:"car"`
+	Paid  int64   `json:"paid"` // wages are settled up to this time
+	Owed  int     `json:"owed"` // unpaid wages (the NPC stops working until paid)
+	Hired int64   `json:"hired"`
+	X     float64 `json:"x"`
+	Z     float64 `json:"z"`
+	Dest  string  `json:"dest"`
+}
+type CxLog struct {
+	TS   int64  `json:"ts"`
+	Kind string `json:"kind"`
+	Amt  int    `json:"amt"`
+	Note string `json:"note"`
+}
+type CxBiz struct {
+	Sec   int     `json:"sec"`
+	Stock int     `json:"stock"`
+	Till  int     `json:"till"`
+	Rob   int64   `json:"rob"`
+	Alert int64   `json:"alert"`
+	Day   string  `json:"day"`
+	Lost  int     `json:"lost"`
+	Log   []CxLog `json:"log"`
+	Inc   []CxLog `json:"inc"`
+}
+type CxCrime struct {
+	Wanted int              `json:"wanted"`
+	Last   int64            `json:"last"`
+	Fine   int              `json:"fine"`
+	Next   int64            `json:"next"`
+	Tgt    map[string]int64 `json:"tgt"`
+	Day    string           `json:"day"`
+	Loot   int              `json:"loot"`
+	Tag    int64            `json:"tag"`
+	Busted int              `json:"busted"`
+	Heists int              `json:"heists"`
+}
+type CxCrate struct {
+	Left int   `json:"left"`
+	Next int64 `json:"next"`
+}
+type CxNote struct {
+	ID   string `json:"id"`
+	TS   int64  `json:"ts"`
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+}
+type CxAir struct {
+	Alert  int64               `json:"alert"`
+	Hits   []int64             `json:"hits"`
+	Crates map[string]*CxCrate `json:"crates"`
+}
+type CxX2 struct {
+	Gear  map[string]map[string]int `json:"gear"`
+	NPC   map[string]*CxNPC         `json:"npc"`
+	Biz   map[string]*CxBiz         `json:"biz"`
+	Crime map[string]*CxCrime       `json:"crime"`
+	Air   CxAir                     `json:"air"`
+	Notes map[string][]CxNote       `json:"notes"`
+	Cool  map[string]int64          `json:"cool"`
+}
+
+func cx2() *CxX2 {
+	e := x18()
+	if e.X2 == nil {
+		e.X2 = &CxX2{}
+	}
+	c := e.X2
+	if c.Gear == nil {
+		c.Gear = map[string]map[string]int{}
+	}
+	if c.NPC == nil {
+		c.NPC = map[string]*CxNPC{}
+	}
+	if c.Biz == nil {
+		c.Biz = map[string]*CxBiz{}
+	}
+	if c.Crime == nil {
+		c.Crime = map[string]*CxCrime{}
+	}
+	if c.Notes == nil {
+		c.Notes = map[string][]CxNote{}
+	}
+	if c.Cool == nil {
+		c.Cool = map[string]int64{}
+	}
+	if c.Air.Crates == nil {
+		c.Air.Crates = map[string]*CxCrate{}
+	}
+	return c
+}
+
+// ---------- live (memory only) state ----------
+var (
+	cxVerN  int64               // bumped on any change other players may need to see (guarded by acMu)
+	cxLive  = map[string]int{}  // user id -> wanted level, shown to others in the same place (guarded by acMu)
+	cxLease = map[string]cxLeaseE{}
+	cxTasks = map[string]*cxTask{}
+)
+
+type cxLeaseE struct {
+	Room string
+	TS   int64
+}
+type cxTask struct {
+	User, Kind, Target string
+	Start              int64
+	Dur                int
+	Hot                bool
+	Jam, Dis           bool
+}
+
+func cxBump() {
+	acMu.Lock()
+	cxVerN++
+	acMu.Unlock()
+}
+func cxLiveSet(id string, w int) {
+	acMu.Lock()
+	if w <= 0 {
+		delete(cxLive, id)
+	} else {
+		cxLive[id] = w
+	}
+	cxVerN++
+	acMu.Unlock()
+}
+func cxWhere(id string) (string, float64, float64, bool) {
+	acMu.Lock()
+	defer acMu.Unlock()
+	rm := acRooms[acWhere[id]]
+	if rm == nil {
+		return "", 0, 0, false
+	}
+	p := rm.P[id]
+	if p == nil {
+		return "", 0, 0, false
+	}
+	return p.Zone, p.X, p.Z, true
+}
+func cxRoomOf(id string) string {
+	acMu.Lock()
+	defer acMu.Unlock()
+	return acWhere[id]
+}
+func cxRoomLive(room string) bool {
+	acMu.Lock()
+	defer acMu.Unlock()
+	return acRooms[room] != nil
+}
+
+type cxPl struct {
+	ID, Zone string
+	X, Z     float64
+}
+
+func cxRoomPlayers(room string) []cxPl {
+	acMu.Lock()
+	defer acMu.Unlock()
+	out := []cxPl{}
+	if rm := acRooms[room]; rm != nil {
+		for id, p := range rm.P {
+			out = append(out, cxPl{id, p.Zone, p.X, p.Z})
+		}
+	}
+	return out
+}
+
+func cxRnd(n int) int {
+	if n <= 1 {
+		return 0
+	}
+	var b [4]byte
+	rand.Read(b[:])
+	v := int(uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3]))
+	if v < 0 {
+		v = -v
+	}
+	return v % n
+}
+func cxMin(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+func cxMax(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+func cxDist(ax, az, bx, bz float64) float64 { return math.Hypot(ax-bx, az-bz) }
+func cxName(id string) string {
+	if u := S.Users[id]; u != nil && u.Username != "" {
+		return u.Username
+	}
+	return "Player"
+}
+func cxLogAdd(l *[]CxLog, kind string, amt int, note string) {
+	*l = append(*l, CxLog{now(), kind, amt, note})
+	if len(*l) > 30 {
+		*l = (*l)[len(*l)-30:]
+	}
+}
+func cxNote(to, kind, text string) {
+	if to == "" {
+		return
+	}
+	c := cx2()
+	n := append(c.Notes[to], CxNote{uid(), now(), kind, text})
+	if len(n) > 25 {
+		n = n[len(n)-25:]
+	}
+	c.Notes[to] = n
+	cxBump()
+}
+func cxThrottle(key string, secs int64) bool { // true when the action may run now
+	c := cx2()
+	t := now()
+	if c.Cool[key] > t {
+		return false
+	}
+	c.Cool[key] = t + secs
+	return true
+}
+func cxBizOf(id string) *CxBiz {
+	c := cx2()
+	b := c.Biz[id]
+	if b == nil {
+		b = &CxBiz{}
+		c.Biz[id] = b
+	}
+	return b
+}
+func cxCrimeOf(id string) *CxCrime {
+	c := cx2()
+	k := c.Crime[id]
+	if k == nil {
+		k = &CxCrime{}
+		c.Crime[id] = k
+	}
+	if k.Tgt == nil {
+		k.Tgt = map[string]int64{}
+	}
+	return k
+}
+func cxGearN(id, item string) int { return cx2().Gear[id][item] }
+func cxGearAdd(id, item string, n int) {
+	c := cx2()
+	if c.Gear[id] == nil {
+		c.Gear[id] = map[string]int{}
+	}
+	c.Gear[id][item] += n
+	if c.Gear[id][item] <= 0 {
+		delete(c.Gear[id], item)
+	}
+}
+
+// ---------- catalogs ----------
+type cxGearDef struct {
+	ID, Name, Icon, Desc string
+	Price, Max           int
+}
+
+var cxGearCat = []cxGearDef{
+	{"tools", "Bypass Kit", "🧰", "Needed for stock and cargo theft attempts. Used up each attempt.", 200, 5},
+	{"jammer", "Signal Scrambler", "📡", "Makes an alarm less likely during an attempt. Used up when chosen.", 300, 5},
+	{"disguise", "Disguise Kit", "🎭", "Lowers the wanted level one attempt gives you. Used up when chosen.", 250, 5},
+	{"legal", "Legal Aid Card", "📇", "Halves one fine when you pay it. Used up when chosen.", 400, 3},
+	{"cart", "Cargo Cart", "🛒", "Permanent: +25% on cargo yard and baggage work.", 220, 1},
+	{"radio", "Patrol Radio", "📻", "Permanent: your businesses notice incidents more often.", 150, 1},
+}
+
+func cxGearDefOf(id string) *cxGearDef {
+	for i := range cxGearCat {
+		if cxGearCat[i].ID == id {
+			return &cxGearCat[i]
+		}
+	}
+	return nil
+}
+
+type cxRoleDef struct {
+	Name       string
+	Hire, Wage int
+	Kind       string // biz, guard, comp, drv, air
+}
+
+var cxRoles = map[string]cxRoleDef{
+	"driver":       {"Personal driver", 300, 12, "drv"},
+	"escort":       {"Security companion", 250, 10, "comp"},
+	"employee":     {"Business employee", 150, 8, "biz"},
+	"guard":        {"Company security guard", 250, 10, "guard"},
+	"receptionist": {"Receptionist", 150, 8, "biz"},
+	"cashier":      {"Cashier", 150, 8, "biz"},
+	"assistant":    {"Shop assistant", 140, 7, "biz"},
+	"chef":         {"Chef", 180, 9, "biz"},
+	"waiter":       {"Waiter", 140, 7, "biz"},
+	"mechanic":     {"Mechanic", 200, 10, "biz"},
+	"manager":      {"Manager", 400, 16, "biz"},
+	"air_staff":    {"Airport employee", 180, 9, "air"},
+	"air_guard":    {"Airport security", 300, 12, "air"},
+	"air_boss":     {"Airport manager", 500, 18, "air"},
+}
+
+func cxRoleIDs() []string {
+	ids := make([]string, 0, len(cxRoles))
+	for k := range cxRoles {
+		ids = append(ids, k)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+var cxFirst = []string{"Ava", "Ben", "Chi", "Dara", "Eli", "Femi", "Gia", "Hugo", "Ife", "Jon", "Kemi", "Leo", "Mira", "Nia", "Omar", "Pia", "Quinn", "Ray", "Sade", "Tobi", "Uma", "Vic", "Wale", "Xena", "Yara", "Zed"}
+var cxLast = []string{"Okoro", "Bell", "Cruz", "Dane", "Ellis", "Frost", "Grant", "Hale", "Ito", "Jules", "Khan", "Lane", "Moss", "Nash", "Obi", "Park", "Reed", "Sato", "Tate", "Vale"}
+
+func cxNewName() string {
+	c := cx2()
+	for try := 0; try < 60; try++ {
+		n := cxFirst[cxRnd(len(cxFirst))] + " " + cxLast[cxRnd(len(cxLast))]
+		dup := false
+		for _, o := range c.NPC {
+			if o.Name == n {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			return n
+		}
+	}
+	return cxFirst[cxRnd(len(cxFirst))] + " " + cxLast[cxRnd(len(cxLast))] + " " + strconv.Itoa(len(c.NPC)+1)
+}
+
+var cxSecCost = [3]int{400, 900, 1800}
+
+type cxDestDef struct {
+	Name string
+	X, Z float64
+}
+
+var cxDestList = []struct {
+	Key string
+	cxDestDef
+}{
+	{"home", cxDestDef{"Amlink Heights", 0, -30}},
+	{"plaza", cxDestDef{"Central Plaza", 0, 3}},
+	{"mall", cxDestDef{"Amlink Mall", -34, 3}},
+	{"cafe", cxDestDef{"Cafe", 30, 3}},
+	{"showroom", cxDestDef{"Car Showroom", 36, 4}},
+	{"gear", cxDestDef{"Gear Store", -60, 3}},
+	{"airport", cxDestDef{"Airport", -138, -127}},
+	{"park", cxDestDef{"Business Park", -20, -157}},
+	{"estates", cxDestDef{"West Estates", -154, -60}},
+}
+
+func cxDestOf(k string) *cxDestDef {
+	for i := range cxDestList {
+		if cxDestList[i].Key == k {
+			return &cxDestList[i].cxDestDef
+		}
+	}
+	return nil
+}
+
+var cxAirStaff = []struct {
+	ID, Name, Role string
+	X, Z           float64
+}{
+	{"a1", "Marcus Vale", "Airport manager", -146, -129.6},
+	{"a2", "Ines Duarte", "Receptionist", -140, -129.8},
+	{"a3", "Tolu Adeyemi", "Check-in agent", -136, -129.8},
+	{"a4", "Jonas Reed", "Passenger service", -133, -129.8},
+	{"a5", "Kofi Mensah", "Baggage handler", -128, -129.8},
+	{"a6", "Rhea Patel", "Ground staff", -156, -146},
+	{"a7", "Dmitri Volkov", "Airport security", -123, -129.8},
+	{"a8", "Nora Blake", "Airport security", -146, -149},
+	{"a9", "Sam Okafor", "Maintenance", -118, -146},
+}
+var cxCrates = map[string]struct {
+	X, Z float64
+	Val  int
+}{
+	"c1": {-150, -147, 140}, "c2": {-142, -147, 180}, "c3": {-134, -147, 220}, "c4": {-126, -147, 160},
+}
+
+const cxJobX, cxJobZ = -130.0, -129.6
+
+func cxCrateIDs() []string {
+	ids := make([]string, 0, len(cxCrates))
+	for k := range cxCrates {
+		ids = append(ids, k)
+	}
+	sort.Strings(ids)
+	return ids
+}
+func cxCrateOf(id string) *CxCrate {
+	c := cx2()
+	k := c.Air.Crates[id]
+	if k == nil {
+		k = &CxCrate{Left: 3}
+		c.Air.Crates[id] = k
+	}
+	if k.Left <= 0 && k.Next <= now() {
+		k.Left = 3
+	}
+	return k
+}
+func cxAirStatus() (string, int64) {
+	a := &cx2().Air
+	t := now()
+	recent := 0
+	var last int64
+	for _, h := range a.Hits {
+		if t-h < 600 {
+			recent++
+			if h > last {
+				last = h
+			}
+		}
+	}
+	if recent >= 3 && t-last < 300 {
+		return "LOCKDOWN", last + 300
+	}
+	if a.Alert > t {
+		return "ALERT", a.Alert
+	}
+	return "NORMAL", 0
+}
+
+// ---------- staff effects ----------
+func cxStaff(plot string) []*CxNPC {
+	out := []*CxNPC{}
+	for _, n := range cx2().NPC {
+		if n.Plot == plot {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+func cxBonus(plot string) int {
+	b := 0
+	mgr := false
+	for _, n := range cxStaff(plot) {
+		if n.Owed > 0 {
+			continue
+		}
+		switch cxRoles[n.Role].Kind {
+		case "biz":
+			if n.Role == "manager" {
+				if !mgr {
+					mgr = true
+					b += 12
+				}
+			} else {
+				b += 8
+			}
+		}
+	}
+	if b > 45 {
+		b = 45
+	}
+	return b
+}
+func cxGuards(plot string) int {
+	g := 0
+	for _, n := range cxStaff(plot) {
+		if n.Role == "guard" && n.Owed == 0 {
+			g++
+		}
+	}
+	return g
+}
+func cxOwnerHas(owner, role string) bool {
+	for _, n := range cx2().NPC {
+		if n.Owner == owner && n.Role == role && n.Owed == 0 {
+			return true
+		}
+	}
+	return false
+}
+func cxAirBonus(owner string) int { // percent added to airport work pay
+	b := 0
+	for _, n := range cx2().NPC {
+		if n.Owner == owner && n.Plot == "airport" && n.Owed == 0 {
+			b += 15
+		}
+	}
+	if b > 45 {
+		b = 45
+	}
+	return b
+}
+
+// ---------- business money ----------
+func cxPendX(id string, p *CityPlot) int {
+	raw := acPending(p)
+	if raw <= 0 {
+		return 0
+	}
+	n := raw * (100 + cxBonus(id)) / 100
+	if cxBizOf(id).Stock <= 0 {
+		n = n * 60 / 100 // an empty storeroom slows sales
+	}
+	return n
+}
+func cxSettle(id string, p *CityPlot) {
+	b := cxBizOf(id)
+	n := cxPendX(id, p)
+	if n > 0 {
+		b.Till += n
+		use := cxMin(n/25, b.Stock)
+		b.Stock -= use
+	}
+	p.Since = now()
+	if p.Biz > 0 && p.Biz < len(acBiz) {
+		capT := acBiz[p.Biz].Rate * (100 + cxBonus(id)) / 100 * 8
+		if b.Till > capT {
+			b.Till = capT
+		}
+	}
+}
+func cxTake(id string) int {
+	b := cxBizOf(id)
+	t := b.Till
+	b.Till = 0
+	if t > 0 {
+		cxLogAdd(&b.Log, "income", t, "Collected")
+	}
+	return t
+}
+func cxPlotGone(id string) {
+	c := cx2()
+	for _, n := range c.NPC {
+		if n.Plot == id {
+			n.Plot = ""
+			n.Cmd = "wait"
+		}
+	}
+	delete(c.Biz, id)
+	cxBump()
+}
+
+// ---------- wages ----------
+// cxPayNPC settles one NPC's wages up to now. Business staff are paid from the company till first.
+func cxPayNPC(n *CxNPC) bool {
+	t := now()
+	if n.Paid == 0 {
+		n.Paid = t
+		return true
+	}
+	if n.Wage <= 0 {
+		return false
+	}
+	el := t - n.Paid
+	due := int(el) * n.Wage / 3600
+	if due < 1 && n.Owed == 0 {
+		return false
+	}
+	if due >= 1 {
+		n.Paid += int64(due) * 3600 / int64(n.Wage)
+	}
+	total := due + n.Owed
+	if total <= 0 {
+		return false
+	}
+	rem := total
+	if n.Plot != "" && n.Plot != "airport" {
+		b := cxBizOf(n.Plot)
+		take := cxMin(b.Till, rem)
+		if take > 0 {
+			b.Till -= take
+			rem -= take
+			cxLogAdd(&b.Log, "wage", -take, n.Name)
+		}
+	}
+	if rem > 0 {
+		u := S.Users[n.Owner]
+		if u != nil && spendCoins(u, gpf(n.Owner), rem) {
+			ledger(n.Owner, spentAmt(u, rem), "city", "Amlink City wages "+n.Name)
+			if n.Plot != "" && n.Plot != "airport" {
+				cxLogAdd(&cxBizOf(n.Plot).Log, "wage", -rem, n.Name+" (owner)")
+			}
+			rem = 0
+		}
+	}
+	was := n.Owed
+	n.Owed = rem
+	if n.Owed > n.Wage*48 {
+		n.Owed = n.Wage * 48
+	}
+	if n.Owed > 0 && was == 0 {
+		cxNote(n.Owner, "staff", n.Name+" ("+cxRoles[n.Role].Name+") has not been paid and stopped working.")
+	}
+	return true
+}
+
+// ---------- wanted status ----------
+func cxCrimeTick(id string, cr *CxCrime) {
+	if cr.Wanted <= 0 {
+		return
+	}
+	t := now()
+	d := int64(90)
+	if cxOwnerHas(id, "escort") {
+		d = 65
+	}
+	before := cr.Wanted
+	for cr.Wanted > 0 && t-cr.Last >= d {
+		cr.Wanted--
+		cr.Last += d
+	}
+	if cr.Wanted != before {
+		cxLiveSet(id, cr.Wanted)
+	}
+}
+func cxAddWanted(id string, cr *CxCrime, n int) {
+	cr.Wanted = cxMin(5, cr.Wanted+n)
+	cr.Last = now()
+	cxLiveSet(id, cr.Wanted)
+}
+func cxFineFor(w int) int { return 50 + 60*w }
+
+// cxCharge takes up to amt coins from a player and returns what was taken (admins pay nothing).
+func cxCharge(id string, amt int, note string) int {
+	u := S.Users[id]
+	if u == nil || amt <= 0 || u.Admin {
+		return 0
+	}
+	g := gpf(id)
+	take := cxMin(g.Coins, amt)
+	if take > 0 {
+		g.Coins -= take
+		ledger(id, -take, "city", "Amlink City "+note)
+	}
+	return take
+}
+func cxPay(id string, amt int) { // credit coins
+	if amt <= 0 {
+		return
+	}
+	gpf(id).Coins += amt
+}
+
+// ---------- shared request plumbing ----------
+func cxBegin(w http.ResponseWriter, r *http.Request, post bool, v any) *acWho {
+	who := acAuth(w, r)
+	if who == nil {
+		return nil
+	}
+	if post && !acBody(w, r, v) {
+		return nil
+	}
+	return who
+}
+
+// ---------- state ----------
+func cxNPCView(n *CxNPC) map[string]any {
+	d := cxRoles[n.Role]
+	status := "ready"
+	if n.Owed > 0 {
+		status = "unpaid"
+	}
+	return map[string]any{"id": n.ID, "name": n.Name, "role": n.Role, "roleName": d.Name, "kind": d.Kind, "plot": n.Plot, "cmd": n.Cmd, "wage": n.Wage,
+		"owed": n.Owed, "status": status, "car": n.Car, "x": n.X, "z": n.Z, "dest": n.Dest, "owner": n.Owner}
+}
+func cxPlotView(id string, p *CityPlot) map[string]any {
+	b := cxBizOf(id)
+	d := acPlotDefOf(id)
+	st := []map[string]any{}
+	for _, n := range cxStaff(id) {
+		st = append(st, cxNPCView(n))
+	}
+	t := now()
+	inc := b.Inc
+	if len(inc) > 8 {
+		inc = inc[len(inc)-8:]
+	}
+	lg := b.Log
+	if len(lg) > 10 {
+		lg = lg[len(lg)-10:]
+	}
+	bz := ""
+	rate := 0
+	if p.Biz > 0 && p.Biz < len(acBiz) {
+		bz = acBiz[p.Biz].Name
+		rate = acBiz[p.Biz].Rate * (100 + cxBonus(id)) / 100
+	}
+	m := map[string]any{"id": id, "biz": p.Biz, "bizName": bz, "rate": rate, "bonus": cxBonus(id), "sec": b.Sec, "guards": cxGuards(id),
+		"guardCap": 1 + b.Sec, "stock": b.Stock, "stockCap": 40 + 20*p.Biz, "funds": cxPendX(id, p) + b.Till, "alert": b.Alert > t,
+		"alertLeft": cxMax(0, int(b.Alert-t)), "staff": st, "inc": inc, "log": lg, "secCost": 0, "recover": cxMax(0, int(b.Rob+1200-t))}
+	if d != nil {
+		m["x"], m["z"] = d.X, d.Z
+	}
+	if b.Sec < len(cxSecCost) {
+		m["secCost"] = cxSecCost[b.Sec]
+	}
+	return m
+}
+func cxState(id string) map[string]any {
+	c := cx2()
+	u := S.Users[id]
+	g := gpf(id)
+	coins := g.Coins
+	if u != nil && u.Admin {
+		coins = 999999
+	}
+	t := now()
+	cr := cxCrimeOf(id)
+	cxCrimeTick(id, cr)
+	zone, _, _, _ := cxWhere(id)
+	npcs := []map[string]any{}
+	ids := []string{}
+	for k, n := range c.NPC {
+		if n.Owner == id {
+			ids = append(ids, k)
+		}
+	}
+	sort.Strings(ids)
+	for _, k := range ids {
+		npcs = append(npcs, cxNPCView(c.NPC[k]))
+	}
+	plots := []map[string]any{}
+	pids := []string{}
+	for k, p := range x18().Land {
+		if p.Owner == id {
+			pids = append(pids, k)
+		}
+	}
+	sort.Strings(pids)
+	for _, k := range pids {
+		plots = append(plots, cxPlotView(k, x18().Land[k]))
+	}
+	gear := []map[string]any{}
+	for _, d := range cxGearCat {
+		gear = append(gear, map[string]any{"id": d.ID, "name": d.Name, "icon": d.Icon, "desc": d.Desc, "price": d.Price, "max": d.Max, "have": cxGearN(id, d.ID)})
+	}
+	roles := []map[string]any{}
+	for _, k := range cxRoleIDs() {
+		d := cxRoles[k]
+		roles = append(roles, map[string]any{"id": k, "name": d.Name, "hire": d.Hire, "wage": d.Wage, "kind": d.Kind})
+	}
+	dests := []map[string]any{}
+	for _, d := range cxDestList {
+		dests = append(dests, map[string]any{"key": d.Key, "name": d.Name, "x": d.X, "z": d.Z})
+	}
+	as, until := cxAirStatus()
+	crates := []map[string]any{}
+	for _, k := range cxCrateIDs() {
+		cr2 := cxCrateOf(k)
+		d := cxCrates[k]
+		crates = append(crates, map[string]any{"id": k, "x": d.X, "z": d.Z, "ready": cr2.Left > 0 && cr2.Next <= t, "eta": cxMax(0, int(cr2.Next-t))})
+	}
+	staff := []map[string]any{}
+	for _, s := range cxAirStaff {
+		staff = append(staff, map[string]any{"id": s.ID, "name": s.Name, "role": s.Role, "x": s.X, "z": s.Z})
+	}
+	day := today()
+	jobs := int(c.Cool["jobday:"+id+":"+day])
+	notes := c.Notes[id]
+	suspects := cxHasTask(id)
+	return map[string]any{
+		"me": map[string]any{"id": id, "name": cxName(id), "level": lvl(g.XP), "coins": coins, "zone": zone},
+		"gear": gear, "roles": roles, "npcs": npcs, "plots": plots, "dests": dests,
+		"crime": map[string]any{"wanted": cr.Wanted, "fine": cr.Fine, "owe": cr.Fine + func() int {
+			if cr.Wanted > 0 {
+				return cxFineFor(cr.Wanted)
+			}
+			return 0
+		}(), "next": cxMax(0, int(cr.Next-t)), "busted": cr.Busted, "heists": cr.Heists, "decay": cxMax(0, int(cr.Last+90-t)), "busy": suspects},
+		"air": map[string]any{"status": as, "until": cxMax(0, int(until-t)), "crates": crates, "staff": staff, "jobLeft": cxMax(0, int(c.Cool["job:"+id]-t)),
+			"jobsToday": jobs, "jobBonus": cxAirBonus(id), "jobX": cxJobX, "jobZ": cxJobZ},
+		"notes": notes, "invites": cxInvitesFor(id), "xv": cxVerSnapshot(), "t": t,
+	}
+}
+func cxVerSnapshot() int64 {
+	acMu.Lock()
+	defer acMu.Unlock()
+	return cxVerN
+}
+func cxHasTask(id string) string {
+	for tok, tk := range cxTasks {
+		if tk.User == id {
+			return tok
+		}
+	}
+	return ""
+}
+
+// cxWorldList is every NPC this player's lobby should draw. An owned NPC is drawn only in its owner's lobby; a workplace NPC
+// is drawn in exactly one lobby at a time (a short lease), so no NPC ever shows up as two live copies.
+func cxWorldList(me string) []map[string]any {
+	c := cx2()
+	out := []map[string]any{}
+	room := cxRoomOf(me)
+	zone, mx, mz, ok := cxWhere(me)
+	if !ok {
+		return out
+	}
+	here := map[string]cxPl{}
+	for _, p := range cxRoomPlayers(room) {
+		here[p.ID] = p
+	}
+	ids := make([]string, 0, len(c.NPC))
+	for k := range c.NPC {
+		ids = append(ids, k)
+	}
+	sort.Strings(ids)
+	t := now()
+	for _, k := range ids {
+		n := c.NPC[k]
+		ow, present := here[n.Owner]
+		d := cxRoles[n.Role]
+		view := cxNPCView(n)
+		post := n.Cmd == "work" || n.Cmd == "goto" || n.Cmd == "home" || n.Owed > 0
+		stay := n.Cmd == "stay" || n.Cmd == "stop" || n.Cmd == "wait"
+		if !post && stay {
+			if !present || zone != "out" || cxDist(n.X, n.Z, mx, mz) > 120 {
+				continue
+			}
+			out = append(out, view)
+			continue
+		}
+		if !post {
+			if !present || ow.Zone != zone {
+				continue
+			}
+			if d.Kind == "drv" && n.Owner != me {
+				continue // a driver's car is only simulated for the player who called it
+			}
+			if zone == "out" && n.Owner != me && cxDist(ow.X, ow.Z, mx, mz) > 120 {
+				continue
+			}
+			view["ox"], view["oz"] = ow.X, ow.Z
+			out = append(out, view)
+			continue
+		}
+		if zone != "out" {
+			continue
+		}
+		px, pz := 0.0, -33.0
+		if n.Plot == "airport" {
+			px, pz = -138, -129.8
+		} else if n.Plot != "" {
+			pd := acPlotDefOf(n.Plot)
+			if pd == nil || x18().Land[n.Plot] == nil {
+				continue
+			}
+			px, pz = pd.X, pd.Z
+		}
+		if cxDist(px, pz, mx, mz) > 90 {
+			continue
+		}
+		if !cxLeaseOK(n.ID, room, t) {
+			continue
+		}
+		view["px"], view["pz"] = px, pz
+		out = append(out, view)
+	}
+	return out
+}
+func cxLeaseOK(id, room string, t int64) bool {
+	l, ok := cxLease[id]
+	if !ok || l.Room == room || t-l.TS > 12 || !cxRoomLive(l.Room) {
+		cxLease[id] = cxLeaseE{room, t}
+		return true
+	}
+	return false
+}
+
+func cxStateH(w http.ResponseWriter, r *http.Request) {
+	who := cxBegin(w, r, false, nil)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	cxPayOwner(who.ID)
+	v := cxState(who.ID)
+	v["world"] = cxWorldList(who.ID)
+	js(w, v)
+}
+func cxPayOwner(id string) {
+	ch := false
+	for _, n := range cx2().NPC {
+		if n.Owner == id && cxPayNPC(n) {
+			ch = true
+		}
+	}
+	for k, p := range x18().Land {
+		if p.Owner == id {
+			cxSettle(k, p)
+			ch = true
+		}
+	}
+	if ch {
+		save()
+	}
+}
+
+// ---------- gear store ----------
+func cxGearBuyH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID string `json:"id"`
+		N  int    `json:"n"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	d := cxGearDefOf(b.ID)
+	if d == nil {
+		fail(w, 400, "That item isn't for sale")
+		return
+	}
+	zone, _, _, ok := cxWhere(who.ID)
+	if !ok || zone != "gear" {
+		fail(w, 400, "Visit the Amlink Gear Store to buy equipment")
+		return
+	}
+	n := b.N
+	if n < 1 {
+		n = 1
+	}
+	have := cxGearN(who.ID, d.ID)
+	if have+n > d.Max {
+		fail(w, 409, "You can carry at most "+strconv.Itoa(d.Max)+" of this")
+		return
+	}
+	u := S.Users[who.ID]
+	if !spendCoins(u, gpf(who.ID), d.Price*n) {
+		fail(w, 402, "Not enough Ran Coins")
+		return
+	}
+	cxGearAdd(who.ID, d.ID, n)
+	ledger(who.ID, spentAmt(u, d.Price*n), "city", "Amlink City gear "+d.ID)
+	acLogTx(who.ID, "gear:"+d.ID, d.Price*n)
+	save()
+	js(w, cxState(who.ID))
+}
+
+// ---------- NPC hiring and commands ----------
+func cxCountRole(owner, role, plot string) int {
+	n := 0
+	for _, o := range cx2().NPC {
+		if o.Owner == owner && (role == "" || o.Role == role) && (plot == "" || o.Plot == plot) {
+			n++
+		}
+	}
+	return n
+}
+func cxCountKind(owner, kind, plot string, skip string) int {
+	n := 0
+	for _, o := range cx2().NPC {
+		if o.Owner == owner && o.ID != skip && cxRoles[o.Role].Kind == kind && (plot == "" || o.Plot == plot) {
+			n++
+		}
+	}
+	return n
+}
+
+// cxPlaceOK checks that this NPC may work at the plot, returning an error text (empty when fine).
+func cxPlaceOK(owner, role, plot, skip string) string {
+	d := cxRoles[role]
+	switch d.Kind {
+	case "biz", "guard":
+		p := x18().Land[plot]
+		if p == nil || p.Owner != owner || p.Biz <= 0 {
+			return "Pick one of your own businesses"
+		}
+		if d.Kind == "guard" {
+			if cxCountKind(owner, "guard", plot, skip) >= 1+cxBizOf(plot).Sec {
+				return "This business can post " + strconv.Itoa(1+cxBizOf(plot).Sec) + " guard(s). Upgrade security for more"
+			}
+		} else {
+			if cxCountKind(owner, "biz", plot, skip) >= 5 {
+				return "A business can employ up to 5 workers"
+			}
+			if role == "manager" {
+				for _, o := range cx2().NPC {
+					if o.Plot == plot && o.Role == "manager" && o.ID != skip {
+						return "This business already has a manager"
+					}
+				}
+			}
+		}
+	case "air":
+		if plot != "airport" {
+			return "Airport staff work at the airport"
+		}
+		lim := map[string]int{"air_boss": 1, "air_guard": 2, "air_staff": 3}[role]
+		n := 0
+		for _, o := range cx2().NPC {
+			if o.Owner == owner && o.Role == role && o.ID != skip {
+				n++
+			}
+		}
+		if n >= lim {
+			return "You can employ at most " + strconv.Itoa(lim) + " of this role"
+		}
+	default:
+		if plot != "" {
+			return "This NPC travels with you"
+		}
+	}
+	return ""
+}
+func cxHireH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Role string `json:"role"`
+		Plot string `json:"plot"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	d, found := cxRoles[b.Role]
+	if !found {
+		fail(w, 400, "Unknown role")
+		return
+	}
+	c := cx2()
+	if cxCountRole(who.ID, "", "") >= 10 {
+		fail(w, 409, "You can employ up to 10 NPCs")
+		return
+	}
+	plot := b.Plot
+	switch d.Kind {
+	case "drv":
+		plot = ""
+		if cxCountRole(who.ID, "driver", "") >= 1 {
+			fail(w, 409, "You already have a personal driver")
+			return
+		}
+	case "comp":
+		plot = ""
+		if cxCountRole(who.ID, "escort", "") >= 2 {
+			fail(w, 409, "You can have up to 2 security companions")
+			return
+		}
+	case "air":
+		plot = "airport"
+	}
+	if msg := cxPlaceOK(who.ID, b.Role, plot, ""); msg != "" {
+		fail(w, 400, msg)
+		return
+	}
+	u := S.Users[who.ID]
+	if !spendCoins(u, gpf(who.ID), d.Hire) {
+		fail(w, 402, "Not enough Ran Coins")
+		return
+	}
+	n := &CxNPC{ID: uid(), Name: cxNewName(), Role: b.Role, Owner: who.ID, Plot: plot, Wage: d.Wage, Paid: now(), Hired: now(), Cmd: "work"}
+	switch d.Kind {
+	case "drv":
+		n.Cmd = "home"
+		n.Car = acProf(who.ID).Car
+	case "comp":
+		n.Cmd = "follow"
+	}
+	c.NPC[n.ID] = n
+	ledger(who.ID, spentAmt(u, d.Hire), "city", "Amlink City hired "+n.Name)
+	acLogTx(who.ID, "hire:"+b.Role, d.Hire)
+	if plot != "" && plot != "airport" {
+		cxLogAdd(&cxBizOf(plot).Log, "hire", -d.Hire, n.Name)
+	}
+	cxBump()
+	save()
+	js(w, cxState(who.ID))
+}
+
+var cxCmds = map[string]bool{"follow": true, "escort": true, "stay": true, "stop": true, "wait": true, "work": true, "goto": true, "home": true,
+	"pickup": true, "dest": true, "takehome": true, "return": true}
+
+func cxCmdH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID   string `json:"id"`
+		Cmd  string `json:"cmd"`
+		Dest string `json:"dest"`
+		Car  int    `json:"car"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	n := cx2().NPC[b.ID]
+	if n == nil || n.Owner != who.ID {
+		fail(w, 404, "That NPC doesn't work for you")
+		return
+	}
+	if !cxCmds[b.Cmd] {
+		fail(w, 400, "Unknown command")
+		return
+	}
+	d := cxRoles[n.Role]
+	if n.Owed > 0 {
+		fail(w, 402, n.Name+" hasn't been paid. Pay their wages first")
+		return
+	}
+	zone, px, pz, ok := cxWhere(who.ID)
+	if !ok {
+		fail(w, 404, "Join the city first")
+		return
+	}
+	fare := 0
+	switch b.Cmd {
+	case "pickup", "dest", "takehome", "return":
+		if d.Kind != "drv" {
+			fail(w, 400, "Only your driver can do that")
+			return
+		}
+	case "follow", "escort":
+		if d.Kind == "drv" {
+			fail(w, 400, "Your driver stays with the car. Use the driver commands")
+			return
+		}
+	case "work", "goto":
+		if n.Plot == "" {
+			fail(w, 400, n.Name+" has no assigned workplace. Assign one first")
+			return
+		}
+	}
+	switch b.Cmd {
+	case "stay", "stop", "wait":
+		if zone != "out" {
+			fail(w, 400, "Step outside to leave them here")
+			return
+		}
+		n.X, n.Z = acR2(px), acR2(pz)
+	case "pickup":
+		if zone != "out" {
+			fail(w, 400, "Step outside so your driver can find you")
+			return
+		}
+		car := b.Car
+		if !acOwns(acProf(who.ID), "car:"+strconv.Itoa(car)) {
+			car = acProf(who.ID).Car
+		}
+		n.Car = car
+		n.X, n.Z = acR2(px), acR2(pz)
+	case "dest", "takehome":
+		if zone != "out" {
+			fail(w, 400, "Get in the car outside first")
+			return
+		}
+		key := b.Dest
+		if b.Cmd == "takehome" {
+			key = "home"
+		}
+		dd := cxDestOf(key)
+		if dd == nil {
+			fail(w, 400, "Unknown destination")
+			return
+		}
+		fare = cxMax(10, cxMin(60, 10+int(cxDist(px, pz, dd.X, dd.Z)/12)))
+		u := S.Users[who.ID]
+		if !spendCoins(u, gpf(who.ID), fare) {
+			fail(w, 402, "The fare is "+strconv.Itoa(fare)+" Ran Coins")
+			return
+		}
+		ledger(who.ID, spentAmt(u, fare), "city", "Amlink City driver fare")
+		acLogTx(who.ID, "fare:"+key, fare)
+		n.Dest = key
+	case "home":
+		if n.Plot == "" && d.Kind != "drv" {
+			n.X, n.Z = 0, -33
+		}
+	}
+	n.Cmd = b.Cmd
+	cxBump()
+	save()
+	v := cxState(who.ID)
+	v["fare"] = fare
+	js(w, v)
+}
+func cxAssignH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID   string `json:"id"`
+		Plot string `json:"plot"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	n := cx2().NPC[b.ID]
+	if n == nil || n.Owner != who.ID {
+		fail(w, 404, "That NPC doesn't work for you")
+		return
+	}
+	k := cxRoles[n.Role].Kind
+	if k != "biz" && k != "guard" {
+		fail(w, 400, "This NPC can't be reassigned to a business")
+		return
+	}
+	if msg := cxPlaceOK(who.ID, n.Role, b.Plot, n.ID); msg != "" {
+		fail(w, 400, msg)
+		return
+	}
+	cxPayNPC(n)
+	n.Plot, n.Cmd = b.Plot, "goto"
+	cxBump()
+	save()
+	js(w, cxState(who.ID))
+}
+func cxDismissH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID string `json:"id"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	n := cx2().NPC[b.ID]
+	if n == nil || n.Owner != who.ID {
+		fail(w, 404, "That NPC doesn't work for you")
+		return
+	}
+	cxPayNPC(n)
+	if n.Owed > 0 {
+		fail(w, 402, "Pay "+n.Name+"'s wages ("+strconv.Itoa(n.Owed)+") before dismissing them")
+		return
+	}
+	delete(cx2().NPC, n.ID)
+	delete(cxLease, n.ID)
+	cxBump()
+	save()
+	js(w, cxState(who.ID))
+}
+func cxPayWagesH(w http.ResponseWriter, r *http.Request) {
+	who := cxBegin(w, r, true, &struct{}{})
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, n := range cx2().NPC {
+		if n.Owner == who.ID {
+			cxPayNPC(n)
+		}
+	}
+	cxBump()
+	save()
+	js(w, cxState(who.ID))
+}
+
+// ---------- business management ----------
+func cxOwnPlot(w http.ResponseWriter, who *acWho, id string) *CityPlot {
+	p := x18().Land[id]
+	if p == nil || p.Owner != who.ID {
+		fail(w, 403, "That isn't your plot")
+		return nil
+	}
+	if p.Biz <= 0 {
+		fail(w, 400, "Build a business on this plot first")
+		return nil
+	}
+	return p
+}
+func cxSecH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Plot string `json:"plot"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if cxOwnPlot(w, who, b.Plot) == nil {
+		return
+	}
+	bz := cxBizOf(b.Plot)
+	if bz.Sec >= len(cxSecCost) {
+		fail(w, 409, "Security is already at the maximum level")
+		return
+	}
+	cost := cxSecCost[bz.Sec]
+	u := S.Users[who.ID]
+	if !spendCoins(u, gpf(who.ID), cost) {
+		fail(w, 402, "Not enough Ran Coins")
+		return
+	}
+	bz.Sec++
+	ledger(who.ID, spentAmt(u, cost), "city", "Amlink City security "+b.Plot)
+	acLogTx(who.ID, "security:"+b.Plot, cost)
+	cxLogAdd(&bz.Log, "security", -cost, "Security level "+strconv.Itoa(bz.Sec))
+	cxBump()
+	save()
+	js(w, cxState(who.ID))
+}
+func cxStockH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Plot string `json:"plot"`
+		N    int    `json:"n"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	p := cxOwnPlot(w, who, b.Plot)
+	if p == nil {
+		return
+	}
+	bz := cxBizOf(b.Plot)
+	n := b.N
+	capS := 40 + 20*p.Biz
+	if n < 1 || n > 50 || bz.Stock+n > capS {
+		fail(w, 400, "The storeroom holds "+strconv.Itoa(capS)+" units")
+		return
+	}
+	cost := n * 5
+	u := S.Users[who.ID]
+	if !spendCoins(u, gpf(who.ID), cost) {
+		fail(w, 402, "Not enough Ran Coins")
+		return
+	}
+	bz.Stock += n
+	ledger(who.ID, spentAmt(u, cost), "city", "Amlink City stock "+b.Plot)
+	acLogTx(who.ID, "stock:"+b.Plot, cost)
+	cxLogAdd(&bz.Log, "stock", -cost, strconv.Itoa(n)+" units")
+	save()
+	js(w, cxState(who.ID))
+}
+
+// ---------- free-roam fictional theft and airport work ----------
+// A "task" is a timed action the player must stay in place for. The server checks the clock, the player's real position,
+// the cooldowns and the odds; the client only shows the timer.
+const cxDayLootCap = 700
+
+func cxTargetPos(kind, target string) (float64, float64, bool) {
+	switch kind {
+	case "cash", "stock":
+		if d := acPlotDefOf(target); d != nil {
+			return d.X, d.Z, true
+		}
+	case "cargo":
+		if c, ok := cxCrates[target]; ok {
+			return c.X, c.Z, true
+		}
+	case "job":
+		return cxJobX, cxJobZ, true
+	}
+	return 0, 0, false
+}
+
+func cxActStartH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Kind   string   `json:"kind"`
+		Target string   `json:"target"`
+		Use    []string `json:"use"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	c := cx2()
+	t := now()
+	zone, px, pz, ok := cxWhere(who.ID)
+	if !ok || zone != "out" {
+		fail(w, 400, "Step outside first")
+		return
+	}
+	for tok, tk := range cxTasks {
+		if tk.User == who.ID {
+			if t-tk.Start > 150 {
+				delete(cxTasks, tok)
+			} else {
+				fail(w, 409, "You are already busy with something")
+				return
+			}
+		}
+	}
+	tx, tz, okp := cxTargetPos(b.Kind, b.Target)
+	if !okp {
+		fail(w, 400, "Unknown target")
+		return
+	}
+	radius := 16.0
+	if b.Kind != "cash" && b.Kind != "stock" {
+		radius = 8
+	}
+	if cxDist(px, pz, tx, tz) > radius {
+		fail(w, 400, "Move closer first")
+		return
+	}
+	cr := cxCrimeOf(who.ID)
+	cxCrimeTick(who.ID, cr)
+	tk := &cxTask{User: who.ID, Kind: b.Kind, Target: b.Target, Start: t}
+	day := today()
+	if b.Kind == "job" {
+		if b.Target != "bag" {
+			fail(w, 400, "Unknown job")
+			return
+		}
+		if cr.Wanted > 0 {
+			fail(w, 403, "Airport staff won't give you work while you're wanted")
+			return
+		}
+		if left := c.Cool["job:"+who.ID] - t; left > 0 {
+			fail(w, 429, "Next shift in "+strconv.Itoa(int(left))+"s")
+			return
+		}
+		if c.Cool["jobday:"+who.ID+":"+day] >= 8 {
+			fail(w, 429, "That's enough baggage work for today")
+			return
+		}
+		tk.Dur = 12
+		jt := uid() + uid()
+		cxTasks[jt] = tk
+		js(w, map[string]any{"tok": jt, "dur": tk.Dur, "hot": false, "kind": "job", "radius": radius})
+		return
+	}
+	if b.Kind != "cash" && b.Kind != "stock" && b.Kind != "cargo" {
+		fail(w, 400, "Unknown activity")
+		return
+	}
+	if cr.Fine > 0 {
+		fail(w, 403, "Pay your outstanding fine first")
+		return
+	}
+	if cr.Wanted >= 3 {
+		fail(w, 403, "You're too hot right now. Lay low or pay your fine")
+		return
+	}
+	if left := cr.Next - t; left > 0 {
+		fail(w, 429, "Lay low for "+strconv.Itoa(int(left))+"s before another attempt")
+		return
+	}
+	det := 0
+	owner := ""
+	if b.Kind == "cargo" {
+		st, _ := cxAirStatus()
+		if st == "LOCKDOWN" {
+			fail(w, 403, "The airport is on lockdown")
+			return
+		}
+		cc := cxCrateOf(b.Target)
+		if cc.Left <= 0 || cc.Next > t {
+			fail(w, 409, "This crate has already been emptied")
+			return
+		}
+		det = 30
+		if st == "ALERT" {
+			det += 20
+		}
+		owner = "airport"
+	} else {
+		p := x18().Land[b.Target]
+		if p == nil || p.Biz <= 0 || p.Owner == who.ID {
+			fail(w, 400, "You can only target other players' businesses")
+			return
+		}
+		owner = p.Owner
+		bz := cxBizOf(b.Target)
+		if cr.Tgt[owner] > t {
+			fail(w, 429, "You targeted this player recently. Try someone else")
+			return
+		}
+		if bz.Rob+1200 > t {
+			fail(w, 429, "This business just had an incident and is on high alert")
+			return
+		}
+		if b.Kind == "cash" && cxPendX(b.Target, p)+bz.Till < 20 {
+			fail(w, 409, "There's nothing worth taking right now")
+			return
+		}
+		if b.Kind == "stock" && bz.Stock < 5 {
+			fail(w, 409, "The storeroom is nearly empty")
+			return
+		}
+		det = 20 + bz.Sec*18 + cxGuards(b.Target)*10
+		if cxGearN(owner, "radio") > 0 {
+			det += 8
+		}
+	}
+	if b.Kind != "cash" && cxGearN(who.ID, "tools") < 1 {
+		fail(w, 403, "You need a Bypass Kit from the Gear Store")
+		return
+	}
+	for _, u := range b.Use {
+		if u == "jammer" && cxGearN(who.ID, "jammer") > 0 {
+			tk.Jam = true
+		}
+		if u == "disguise" && cxGearN(who.ID, "disguise") > 0 {
+			tk.Dis = true
+		}
+	}
+	if b.Kind != "cash" {
+		cxGearAdd(who.ID, "tools", -1)
+	}
+	if tk.Jam {
+		cxGearAdd(who.ID, "jammer", -1)
+		det -= 25
+	}
+	if tk.Dis {
+		cxGearAdd(who.ID, "disguise", -1)
+	}
+	det = cxMax(5, cxMin(90, det))
+	switch b.Kind {
+	case "cash":
+		tk.Dur = 14 + cxBizOf(b.Target).Sec*5
+	case "stock":
+		tk.Dur = 18 + cxBizOf(b.Target).Sec*5
+	default:
+		tk.Dur = 20
+	}
+	if cxRnd(100) < det {
+		tk.Hot = true
+		cxRaiseAlarm(who.ID, b.Kind, b.Target, owner)
+		add := 1
+		if tk.Dis {
+			add = 0
+		}
+		if add > 0 {
+			cxAddWanted(who.ID, cr, add)
+		}
+	}
+	cr.Next = t + 30
+	tok := uid() + uid()
+	cxTasks[tok] = tk
+	cxBump()
+	save()
+	js(w, map[string]any{"tok": tok, "dur": tk.Dur, "hot": tk.Hot, "kind": b.Kind, "radius": radius})
+}
+func cxLastTok(id string) string {
+	for tok, tk := range cxTasks {
+		if tk.User == id {
+			return tok
+		}
+	}
+	return ""
+}
+func cxRaiseAlarm(thief, kind, target, owner string) {
+	t := now()
+	if kind == "cargo" {
+		a := &cx2().Air
+		a.Alert = t + 120
+		a.Hits = append(a.Hits, t)
+		if len(a.Hits) > 10 {
+			a.Hits = a.Hits[len(a.Hits)-10:]
+		}
+		sent := 0
+		for _, n := range cx2().NPC {
+			if n.Plot == "airport" && sent < 6 {
+				cxNote(n.Owner, "airport", "Airport security alert: someone is tampering with cargo.")
+				sent++
+			}
+		}
+		return
+	}
+	bz := cxBizOf(target)
+	bz.Alert = t + 90
+	cxLogAdd(&bz.Inc, "alarm", 0, "Alarm: a break-in attempt")
+	cxNote(owner, "alert", "🚨 Alarm at Plot "+strings.TrimPrefix(target, "p")+": someone is breaking in. Head there to defend it.")
+}
+func cxActFinishH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Tok string `json:"tok"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	tk := cxTasks[b.Tok]
+	if tk == nil || tk.User != who.ID {
+		fail(w, 400, "That attempt is no longer active (you may have been caught)")
+		return
+	}
+	t := now()
+	if t-tk.Start < int64(tk.Dur)-1 {
+		fail(w, 400, "Too early")
+		return
+	}
+	delete(cxTasks, b.Tok)
+	c := cx2()
+	cr := cxCrimeOf(who.ID)
+	zone, px, pz, ok := cxWhere(who.ID)
+	tx, tz, _ := cxTargetPos(tk.Kind, tk.Target)
+	rad := 22.0
+	if tk.Kind == "cargo" || tk.Kind == "job" {
+		rad = 14
+	}
+	if !ok || zone != "out" || cxDist(px, pz, tx, tz) > rad {
+		cr.Next = t + 60
+		cxBump()
+		save()
+		js(w, map[string]any{"result": "abandoned", "msg": "You left the area, so the attempt fell through.", "state": cxState(who.ID)})
+		return
+	}
+	day := today()
+	if tk.Kind == "job" {
+		pay := 40 + cxRnd(21)
+		pay = pay * (100 + cxAirBonus(who.ID)) / 100
+		if cxGearN(who.ID, "cart") > 0 {
+			pay = pay * 125 / 100
+		}
+		cxPay(who.ID, pay)
+		ledger(who.ID, pay, "city", "Amlink City airport shift")
+		acLogTx(who.ID, "airportjob", -pay)
+		c.Cool["job:"+who.ID] = t + 420
+		c.Cool["jobday:"+who.ID+":"+day]++
+		cxBump()
+		save()
+		js(w, map[string]any{"result": "job", "got": pay, "msg": "Shift complete. Airport pays 🪙 " + strconv.Itoa(pay), "state": cxState(who.ID)})
+		return
+	}
+	if cr.Day != day {
+		cr.Day, cr.Loot = day, 0
+	}
+	owner := ""
+	var plot *CityPlot
+	var bz *CxBiz
+	chance := 62
+	sec, guards := 0, 0
+	switch tk.Kind {
+	case "stock":
+		chance = 58
+	case "cargo":
+		chance = 55
+		owner = "airport"
+	}
+	if tk.Kind != "cargo" {
+		plot = x18().Land[tk.Target]
+		if plot == nil || plot.Biz <= 0 {
+			js(w, map[string]any{"result": "abandoned", "msg": "That business is gone.", "state": cxState(who.ID)})
+			return
+		}
+		owner = plot.Owner
+		bz = cxBizOf(tk.Target)
+		sec, guards = bz.Sec, cxGuards(tk.Target)
+	}
+	chance -= sec*14 + guards*6
+	if tk.Hot {
+		chance -= 20
+	}
+	if tk.Jam {
+		chance += 15
+	}
+	chance = cxMax(10, cxMin(88, chance))
+	cr.Next = t + 240
+	cr.Heists++
+	if owner != "airport" {
+		cr.Tgt[owner] = t + 3600
+	}
+	if cxRnd(100) >= chance { // the attempt fails: fine, wanted, and the owner is told
+		add := 2
+		if tk.Dis {
+			add--
+		}
+		if add > 0 {
+			cxAddWanted(who.ID, cr, add)
+		}
+		fine := cxCharge(who.ID, 60, "fine (failed attempt)")
+		if fine < 60 && !S.Users[who.ID].Admin {
+			cr.Fine += 60 - fine
+		}
+		if owner == "airport" {
+			cxRaiseAlarm(who.ID, "cargo", tk.Target, owner)
+		} else {
+			cxLogAdd(&bz.Inc, "foiled", 0, "A break-in attempt was foiled")
+			cxNote(owner, "alert", "🛡 A break-in at Plot "+strings.TrimPrefix(tk.Target, "p")+" was foiled.")
+		}
+		cxBump()
+		save()
+		js(w, map[string]any{"result": "caught", "msg": "Security spotted you! Fined 🪙 " + strconv.Itoa(fine) + " and wanted.", "state": cxState(who.ID)})
+		return
+	}
+	loot := 0
+	note := ""
+	switch tk.Kind {
+	case "cash":
+		cxSettle(tk.Target, plot)
+		if bz.Day != day {
+			bz.Day, bz.Lost = day, 0
+		}
+		pct := cxMax(7, 16-sec*3)
+		loot = bz.Till * pct / 100
+		dayLimit := acBiz[plot.Biz].Rate * 10
+		loot = cxMin(loot, cxMin(80+70*plot.Biz, dayLimit-bz.Lost))
+		loot = cxMin(loot, cxDayLootCap-cr.Loot)
+		if loot < 5 {
+			js(w, map[string]any{"result": "empty", "msg": "The till was nearly empty. You walked away with nothing.", "state": cxState(who.ID)})
+			return
+		}
+		bz.Till -= loot
+		bz.Lost += loot
+		cxLogAdd(&bz.Log, "theft", -loot, "Stolen from the till")
+		note = "💸 Someone took 🪙 " + strconv.Itoa(loot) + " from your till at Plot " + strings.TrimPrefix(tk.Target, "p") + "."
+	case "stock":
+		units := cxMax(1, cxMin(bz.Stock*20/100, 10))
+		units = cxMin(units, bz.Stock)
+		loot = units * 7
+		loot = cxMin(loot, cxDayLootCap-cr.Loot)
+		if loot < 7 {
+			js(w, map[string]any{"result": "empty", "msg": "You couldn't carry anything more today.", "state": cxState(who.ID)})
+			return
+		}
+		units = loot / 7
+		bz.Stock -= units
+		bz.Lost += loot
+		cxLogAdd(&bz.Log, "theft", -units, "Stock taken")
+		note = "📦 Someone took " + strconv.Itoa(units) + " units of stock from Plot " + strings.TrimPrefix(tk.Target, "p") + "."
+	case "cargo":
+		cc := cxCrateOf(tk.Target)
+		loot = cxCrates[tk.Target].Val
+		if cxGearN(who.ID, "cart") > 0 {
+			loot = loot * 125 / 100
+		}
+		loot = cxMin(loot, cxDayLootCap-cr.Loot)
+		if loot < 10 {
+			js(w, map[string]any{"result": "empty", "msg": "You couldn't carry anything more today.", "state": cxState(who.ID)})
+			return
+		}
+		cc.Left--
+		cc.Next = t + 900
+		a := &c.Air
+		a.Hits = append(a.Hits, t)
+		if len(a.Hits) > 10 {
+			a.Hits = a.Hits[len(a.Hits)-10:]
+		}
+	}
+	cxPay(who.ID, loot)
+	ledger(who.ID, loot, "city", "Amlink City theft "+tk.Kind)
+	acLogTx(who.ID, "theft:"+tk.Kind, -loot)
+	cr.Loot += loot
+	if plot != nil {
+		bz.Rob = t
+		cxLogAdd(&bz.Inc, "theft", -loot, cxName(who.ID)+" got away")
+		cxNote(owner, "alert", note+" It will be on high alert for 20 minutes.")
+	}
+	add := 1
+	if tk.Hot {
+		add = 2
+	}
+	if tk.Dis {
+		add--
+	}
+	if add > 0 {
+		cxAddWanted(who.ID, cr, add)
+	}
+	cxBump()
+	save()
+	js(w, map[string]any{"result": "success", "got": loot, "msg": "You got away with 🪙 " + strconv.Itoa(loot) + ". Police are looking for you.", "state": cxState(who.ID)})
+}
+
+// ---------- police ----------
+func cxSettleFine(id string, forced bool, useLegal bool) (int, bool) {
+	cr := cxCrimeOf(id)
+	cxCrimeTick(id, cr)
+	total := cr.Fine
+	if cr.Wanted > 0 {
+		total += cxFineFor(cr.Wanted)
+	}
+	if total <= 0 {
+		return 0, true
+	}
+	if useLegal && cxGearN(id, "legal") > 0 {
+		total /= 2
+		cxGearAdd(id, "legal", -1)
+	}
+	u := S.Users[id]
+	if !forced && !spendCoins(u, gpf(id), total) {
+		return total, false
+	}
+	paid := total
+	if forced {
+		paid = cxCharge(id, total, "fine")
+		cr.Fine = total - paid
+		if u != nil && u.Admin {
+			cr.Fine = 0
+		}
+	} else {
+		cr.Fine = 0
+		ledger(id, spentAmt(u, total), "city", "Amlink City fine")
+	}
+	cr.Wanted = 0
+	cxLiveSet(id, 0)
+	return paid, true
+}
+func cxPayFineH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Legal bool `json:"legal"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	paid, ok := cxSettleFine(who.ID, false, b.Legal)
+	if !ok {
+		fail(w, 402, "The fine is "+strconv.Itoa(paid)+" Ran Coins")
+		return
+	}
+	cxBump()
+	save()
+	js(w, cxState(who.ID))
+}
+func cxCaughtH(w http.ResponseWriter, r *http.Request) {
+	who := cxBegin(w, r, true, &struct{}{})
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	cr := cxCrimeOf(who.ID)
+	cxCrimeTick(who.ID, cr)
+	zone, _, _, ok := cxWhere(who.ID)
+	if cr.Wanted <= 0 || !ok || zone != "out" || now()-cr.Last < 12 {
+		fail(w, 400, "Nobody is chasing you")
+		return
+	}
+	paid, _ := cxSettleFine(who.ID, true, false)
+	cr.Busted++
+	cr.Next = now() + 300
+	cxNote(who.ID, "police", "🚔 You were caught. Fine paid: 🪙 "+strconv.Itoa(paid)+".")
+	save()
+	js(w, cxState(who.ID))
+}
+func cxTagH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID string `json:"id"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if b.ID == who.ID || S.Users[b.ID] == nil {
+		fail(w, 400, "Invalid player")
+		return
+	}
+	mz, mx, mzz, ok1 := cxWhere(who.ID)
+	tz, tx, tzz, ok2 := cxWhere(b.ID)
+	if !ok1 || !ok2 || mz != "out" || tz != "out" || cxRoomOf(who.ID) != cxRoomOf(b.ID) || cxDist(mx, mzz, tx, tzz) > 6 {
+		fail(w, 400, "Get closer to the suspect")
+		return
+	}
+	t := now()
+	ca := cxCrimeOf(who.ID)
+	cxCrimeTick(who.ID, ca)
+	if ca.Wanted > 0 {
+		fail(w, 403, "Wanted players can't make arrests")
+		return
+	}
+	cb := cxCrimeOf(b.ID)
+	cxCrimeTick(b.ID, cb)
+	active := cxLastTok(b.ID)
+	if active != "" && cxTasks[active].Kind == "job" {
+		active = ""
+	}
+	if cb.Wanted <= 0 && active == "" {
+		fail(w, 400, "That player isn't a suspect")
+		return
+	}
+	if ca.Tag > t {
+		fail(w, 429, "Wait a moment before another arrest")
+		return
+	}
+	ca.Tag = t + 120
+	if active != "" {
+		delete(cxTasks, active)
+		cxAddWanted(b.ID, cb, 2)
+	}
+	paid, _ := cxSettleFine(b.ID, true, false)
+	cb.Busted++
+	cb.Next = t + 300
+	bounty := 0
+	if paid > 0 {
+		bounty = cxMin(120, paid/2)
+		cxPay(who.ID, bounty)
+		ledger(who.ID, bounty, "city", "Amlink City bounty")
+		acLogTx(who.ID, "bounty", -bounty)
+	}
+	cxNote(b.ID, "police", "🚔 "+cxName(who.ID)+" stopped you. Fine: 🪙 "+strconv.Itoa(paid)+".")
+	save()
+	v := cxState(who.ID)
+	v["bounty"] = bounty
+	js(w, v)
+}
+
+// ---------- janitor: wages, till settlement, wanted decay, cleanup ----------
+func cxJanitor() {
+	for {
+		time.Sleep(20 * time.Second)
+		mu.Lock()
+		ch := false
+		t := now()
+		for _, n := range cx2().NPC {
+			if cxPayNPC(n) {
+				ch = true
+			}
+		}
+		for k, p := range x18().Land {
+			cxSettle(k, p)
+			b := cxBizOf(k)
+			if p.Biz > 0 && b.Stock == 0 && cxThrottle("lowstock:"+k, 3600) {
+				cxNote(p.Owner, "business", "📦 Plot "+strings.TrimPrefix(k, "p")+" is out of stock. Sales are slower until you restock.")
+			}
+			ch = true
+		}
+		for id, cr := range cx2().Crime {
+			if cr.Wanted > 0 {
+				w0 := cr.Wanted
+				cxCrimeTick(id, cr)
+				if cr.Wanted != w0 {
+					ch = true
+				}
+			}
+		}
+		for tok, tk := range cxTasks {
+			if t-tk.Start > 300 {
+				delete(cxTasks, tok)
+			}
+		}
+		for id, l := range cxLease {
+			if t-l.TS > 60 {
+				delete(cxLease, id)
+			}
+		}
+		if ch {
+			save()
+		}
+		mu.Unlock()
+	}
+}
+
+func init() {
+	for path, h := range map[string]http.HandlerFunc{
+		"/api/city/x/state": cxStateH, "/api/city/x/gearbuy": cxGearBuyH, "/api/city/x/hire": cxHireH, "/api/city/x/cmd": cxCmdH,
+		"/api/city/x/assign": cxAssignH, "/api/city/x/dismiss": cxDismissH, "/api/city/x/paywages": cxPayWagesH,
+		"/api/city/x/sec": cxSecH, "/api/city/x/stock": cxStockH, "/api/city/x/actstart": cxActStartH, "/api/city/x/actfinish": cxActFinishH,
+		"/api/city/x/payfine": cxPayFineH, "/api/city/x/caught": cxCaughtH, "/api/city/x/tag": cxTagH,
+	} {
+		http.HandleFunc(path, h)
+	}
+	go cxJanitor()
+}
+
+// ---------- friends, invites and joining a friend's lobby ----------
+// A friend is a mutual follow. Joining a friend still respects the 15-real-player lobby limit.
+type cxInv struct {
+	From string
+	TS   int64
+}
+
+var cxInvites = map[string][]cxInv{} // recipient id -> invites (guarded by mu)
+
+func cxMutual(a, b *User) bool {
+	return a != nil && b != nil && !a.Banned && !b.Banned && !blk(a, b) && has(a.Following, b.ID) && has(b.Following, a.ID)
+}
+func cxRoomLabel(rid string) string {
+	if strings.HasPrefix(rid, "c:") {
+		return "Room " + rid[2:]
+	}
+	if strings.HasPrefix(rid, "p:") {
+		return "Public lobby " + rid[2:]
+	}
+	return rid
+}
+func cxFriendRooms(ids []string) (map[string]string, map[string]int) {
+	acMu.Lock()
+	defer acMu.Unlock()
+	rs := map[string]string{}
+	ns := map[string]int{}
+	for _, id := range ids {
+		if rid, ok := acWhere[id]; ok {
+			if rm := acRooms[rid]; rm != nil {
+				rs[id] = rid
+				ns[id] = len(rm.P)
+			}
+		}
+	}
+	return rs, ns
+}
+func cxInvitesFor(id string) []map[string]any {
+	t := now()
+	keep := []cxInv{}
+	out := []map[string]any{}
+	for _, iv := range cxInvites[id] {
+		if t-iv.TS > 300 {
+			continue
+		}
+		if _, _, _, ok := cxWhere(iv.From); !ok {
+			continue
+		}
+		keep = append(keep, iv)
+		out = append(out, map[string]any{"from": iv.From, "name": cxName(iv.From), "ts": iv.TS})
+	}
+	if len(keep) == 0 {
+		delete(cxInvites, id)
+	} else {
+		cxInvites[id] = keep
+	}
+	return out
+}
+func cxFriendsH(w http.ResponseWriter, r *http.Request) {
+	who := cxBegin(w, r, false, nil)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	me := S.Users[who.ID]
+	ids := []string{}
+	for _, fid := range me.Following {
+		if cxMutual(me, S.Users[fid]) {
+			ids = append(ids, fid)
+		}
+	}
+	rooms, counts := cxFriendRooms(ids)
+	friends := []map[string]any{}
+	for _, fid := range ids {
+		rid := rooms[fid]
+		friends = append(friends, map[string]any{"id": fid, "name": cxName(fid), "online": rid != "", "room": cxRoomLabel(rid), "here": counts[fid], "full": counts[fid] >= acCap})
+	}
+	sort.Slice(friends, func(i, j int) bool {
+		a, b := friends[i], friends[j]
+		if a["online"].(bool) != b["online"].(bool) {
+			return a["online"].(bool)
+		}
+		return a["name"].(string) < b["name"].(string)
+	})
+	if len(friends) > 60 {
+		friends = friends[:60]
+	}
+	incoming := []map[string]any{}
+	for id, o := range S.Users {
+		if len(incoming) >= 30 {
+			break
+		}
+		if has(o.Following, who.ID) && !has(me.Following, id) && !blk(me, o) && !o.Banned {
+			incoming = append(incoming, map[string]any{"id": id, "name": cxName(id)})
+		}
+	}
+	sent := []map[string]any{}
+	for _, fid := range me.Following {
+		if o := S.Users[fid]; o != nil && !has(o.Following, who.ID) && len(sent) < 30 {
+			sent = append(sent, map[string]any{"id": fid, "name": cxName(fid)})
+		}
+	}
+	js(w, map[string]any{"friends": friends, "incoming": incoming, "sent": sent, "invites": cxInvitesFor(who.ID), "cap": acCap})
+}
+func cxFriendAddH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	id := b.ID
+	if id == "" {
+		n := strings.TrimPrefix(strings.TrimSpace(b.Name), "@")
+		for uid2, o := range S.Users {
+			if n != "" && strings.EqualFold(o.Username, n) {
+				id = uid2
+				break
+			}
+		}
+	}
+	u, o := S.Users[who.ID], S.Users[id]
+	if o == nil || id == who.ID || blk(u, o) {
+		fail(w, 404, "Player not found")
+		return
+	}
+	e := x()
+	msg := "Friend request sent"
+	switch {
+	case has(u.Following, id):
+		if has(o.Following, who.ID) {
+			msg = "You are already friends"
+		} else {
+			msg = "Request already sent"
+		}
+	case has(e.Req[id], who.ID):
+		msg = "Request already sent"
+	case e.Priv[id]:
+		e.Req[id] = append(e.Req[id], who.ID)
+		note(id, who.ID, "freq", "")
+		save()
+	default:
+		u.Following = append(u.Following, id)
+		note(id, who.ID, "follow", "")
+		if has(o.Following, who.ID) {
+			msg = "You are now friends!"
+		}
+		save()
+	}
+	js(w, map[string]any{"ok": true, "msg": msg, "name": cxName(id)})
+}
+func cxFriendRemoveH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID string `json:"id"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	u := S.Users[who.ID]
+	if has(u.Following, b.ID) {
+		u.Following = del(u.Following, b.ID)
+		save()
+	}
+	js(w, map[string]bool{"ok": true})
+}
+func cxInviteH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID string `json:"id"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !cxMutual(S.Users[who.ID], S.Users[b.ID]) {
+		fail(w, 403, "You can only invite friends (you both follow each other)")
+		return
+	}
+	if _, _, _, ok := cxWhere(who.ID); !ok {
+		fail(w, 404, "Join the city first")
+		return
+	}
+	if !cxThrottle("inv:"+who.ID+":"+b.ID, 15) {
+		fail(w, 429, "You just invited them. Give it a few seconds")
+		return
+	}
+	list := []cxInv{}
+	for _, iv := range cxInvites[b.ID] {
+		if iv.From != who.ID {
+			list = append(list, iv)
+		}
+	}
+	cxInvites[b.ID] = append(list, cxInv{who.ID, now()})
+	cxNote(b.ID, "invite", "🎮 "+cxName(who.ID)+" invited you to play in Amlink City.")
+	js(w, map[string]bool{"ok": true})
+}
+func cxJoinFriendH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID string `json:"id"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	ok := cxMutual(S.Users[who.ID], S.Users[b.ID]) && b.ID != who.ID
+	prof := acProf(who.ID)
+	look, car := prof.Look, prof.Car
+	mu.Unlock()
+	if !ok {
+		fail(w, 403, "You can only join friends (you both follow each other)")
+		return
+	}
+	acMu.Lock()
+	defer acMu.Unlock()
+	rid := acWhere[b.ID]
+	rm := acRooms[rid]
+	if rm == nil || rm.P[b.ID] == nil {
+		fail(w, 404, "Your friend isn't in the city right now")
+		return
+	}
+	if acWhere[who.ID] == rid {
+		js(w, map[string]any{"same": true})
+		return
+	}
+	if len(rm.P) >= acCap {
+		fail(w, 409, "Their lobby is full ("+strconv.Itoa(acCap)+" players). Try again in a moment")
+		return
+	}
+	f := rm.P[b.ID]
+	acLeaveLocked(who.ID)
+	k := len(rm.P)
+	x0, z0 := float64(k%5-2)*2, 8+float64(k/5)*2
+	if f.Zone == "out" {
+		x0, z0 = acClamp(f.X+1.8, -500, 500), acClamp(f.Z+1.8, -500, 500)
+	}
+	p := &acPlayer{ID: who.ID, Name: who.Name, Zone: "out", X: x0, Z: z0, Emote: -1, Say: -1, Last: time.Now().UnixMilli(), Seen: now(), Look: look, Car: car, Blocked: who.Blocked}
+	rm.P[who.ID] = p
+	acWhere[who.ID] = rid
+	code := ""
+	if strings.HasPrefix(rid, "c:") {
+		code = rid[2:]
+	}
+	js(w, map[string]any{"room": rid, "code": code, "cap": acCap, "me": who.ID, "x": p.X, "z": p.Z, "zone": p.Zone, "n": len(rm.P)})
+}
+func init() {
+	for path, h := range map[string]http.HandlerFunc{
+		"/api/city/x/friends": cxFriendsH, "/api/city/x/friendadd": cxFriendAddH, "/api/city/x/friendremove": cxFriendRemoveH,
+		"/api/city/x/invite": cxInviteH, "/api/city/x/joinfriend": cxJoinFriendH,
+	} {
+		http.HandleFunc(path, h)
+	}
 }
