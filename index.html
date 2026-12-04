@@ -5690,6 +5690,7 @@ try{
  const mine={};const nameSprites=[];let drv=null,jmpT=-1,isSq=false,followCam=store('amc_follow',true),balT=0,landT=0,landList=[],landSig='',landG=null;
  const waterAt=(x,z)=>{if(Math.hypot(x-145,z-150)<15.2||Math.hypot(x-330,z-260)<28)return false;if(Math.hypot(x+420,z+200)<40.3)return true;if(x>100.6)return true;if(z>85.6)return!(Math.abs(x)<3.3&&z<113.2);return Math.hypot(x+92,z-40)<10.3};
  const areaName=()=>{const x=pos.x,z=pos.z;if(waterAt(x,z))return x>115||z>100?'Open Sea':'Sunny Beach';if(Math.hypot(x-145,z-150)<16)return'Treasure Island';if(x<-98&&z<-124)return'Amlink Airport';if(x>-98&&x<50&&z<-126)return'Business Park';if(x<-124&&z>-122&&z<10)return'West Estates';if(z>=72||x>=90)return'Sunny Beach';if(x<-62&&z<-60||x>-64&&x<-26&&z<-62)return'Maple Suburbs';if(x>62&&z<-60||x>24&&x<62&&z<-68)return'Downtown';if(x<-74&&z>-54&&z<58)return'Pine Forest';if(x>66&&z>12&&z<62)return'Fun Fair';if(x>-56&&x<-8&&z>10&&z<58)return'Central Park';return'Amlink Plaza'};
+ let camD=7.5,FY=0,BY=0,dance=null,bounce=null,beatOn=false,beatT=0,beatN=0,vh=null,ride=null,wp=null,parked=null,autoRun=false,clm=null,_sT=0,_wT=0,_eng=null,_ww=false,_lt=0;
  const enterWorld=(name)=>{cur=worlds[name];FY=0;BY=0;dance=null;bounce=null;Object.values(worlds).forEach(w=>w.g.visible=w===cur);colliders=cur.col;points=cur.pts;zone=name==='apt'?zone:name;scene.fog.near=name==='out'?30:200;scene.fog.far=name==='out'?QS[Q].fog:400;scene.fog.color.set((name==='out'||name==='roof')?0xcfe3f2:0x1b2230);scene.background=(name==='out'||name==='roof')?skyTex:intCol;
   remote.forEach(r=>{scene.remove(r.g)});remote.clear();ui.zn.textContent=zoneName();$('.b-car',root).style.display=name==='out'?'':'none';if(name!=='out'&&drv)stopDrive()};
  const zoneName=()=>zone==='out'?areaName():zone==='mall'?'Mall':zone==='cafe'?'Café':zone==='show'?'Car Showroom':(ZN[zone]||'Apartment');
@@ -5717,7 +5718,7 @@ try{
  on(cv,'pointerdown',e=>{if(drag)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};cv.setPointerCapture(e.pointerId)});
  on(cv,'pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;drag.moved+=Math.abs(dx)+Math.abs(dy);cy-=dx*.006;cp=Math.max(.08,Math.min(1.1,cp+dy*.005))});
  on(cv,'pointerup',e=>{if(drag&&e.pointerId===drag.id){if(drag.moved<8)tapAt(e.clientX,e.clientY);drag=null}});on(cv,'pointercancel',()=>{drag=null});
- on(cv,'wheel',e=>{camD=Math.max(4,Math.min(11,camD+e.deltaY*.01))},{passive:true});let camD=7.5,FY=0,BY=0,dance=null,bounce=null,beatOn=false,beatT=0,beatN=0,vh=null,ride=null,wp=null,parked=null,autoRun=false,clm=null,_sT=0,_wT=0,_eng=null,_ww=false,_lt=0;
+ on(cv,'wheel',e=>{camD=Math.max(4,Math.min(11,camD+e.deltaY*.01))},{passive:true});
  const ray=new THREE.Raycaster(),v2=new THREE.Vector2();
  const tapAt=(x,y)=>{const r=cv.getBoundingClientRect();v2.set((x-r.left)/r.width*2-1,-(y-r.top)/r.height*2+1);ray.setFromCamera(v2,camera);
   if(edit&&zone.startsWith('apt:')&&worlds.apt){const h=ray.intersectObjects(worlds.apt.fg.children,true)[0];if(h&&h.object.userData.idx!=null){edit.sel=h.object.userData.idx;rebuildFurniture();editPanel();return}}
