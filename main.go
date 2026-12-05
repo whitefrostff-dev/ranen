@@ -12656,6 +12656,11 @@ type acPlayer struct {
 	Look                   [5]int
 	Car                    int
 	Blocked                []string
+	Eq, Fc                 int   // held item (1 = toy blaster) and shot counter
+	LastFire               int64 // ms
+	Dmg                    int   // stun damage taken: 0 = fine, 100 = knocked out
+	Down, HurtAt           int64 // ms: respawn time, last time hurt
+	Resp                   bool  // tell the client it was respawned
 }
 type acRoom struct {
 	ID string
@@ -12692,6 +12697,9 @@ func acHalf(zone string, half float64) float64 {
 			return half
 		}
 		return 7
+	}
+	if cxVil(zone) || strings.HasPrefix(zone, "co:") {
+		return 10
 	}
 	return 14
 }
@@ -12822,6 +12830,9 @@ type acOut struct {
 	L  [5]int  `json:"l"`
 	Y  float64 `json:"y"`
 	W  int     `json:"w"` // wanted level, shown to others so they can react to an active incident
+	Q  int     `json:"q"` // 1 when holding the toy blaster
+	F  int     `json:"f"` // shot counter, so others can show the light pulses
+	H  int     `json:"hp"` // health 0-100 (0 = knocked out)
 }
 
 func acSyncH(w http.ResponseWriter, r *http.Request) {
@@ -12852,7 +12863,7 @@ func acSyncH(w http.ResponseWriter, r *http.Request) {
 	}
 	ms := time.Now().UnixMilli()
 	var fix map[string]float64
-	if ms-me.Last >= 90 { // at most ~11 applied updates per second
+	if ms-me.Last >= 90 && me.Dmg < 100 { // at most ~11 applied updates per second; a knocked-out player stays put
 		dt := math.Min(float64(ms-me.Last)/1000, 2)
 		lim := acHalf(me.Zone, me.Half)
 		x, z := acClamp(b.X, -lim, lim), acClamp(b.Z, -lim, lim)
@@ -12861,7 +12872,7 @@ func acSyncH(w http.ResponseWriter, r *http.Request) {
 		if driving {
 			spd = 34
 		}
-		if math.Hypot(x-me.X, z-me.Z) > spd*dt+1.5 { // faster than the game allows: snap back
+		if math.Hypot(x-me.X, z-me.Z) > spd*math.Max(dt, 0.35)+3 { // generous slack so lag bursts never snap an honest player back // faster than the game allows: snap back
 			fix = map[string]float64{"x": me.X, "z": me.Z}
 		} else {
 			me.X, me.Z, me.R = x, z, acClamp(b.R, -7, 7)
@@ -12873,6 +12884,9 @@ func acSyncH(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		me.Last = ms
+	}
+	if me.Dmg >= 100 && fix == nil {
+		fix = map[string]float64{"x": me.X, "z": me.Z}
 	}
 	me.Seen = now()
 	me.Blocked = who.Blocked
@@ -12899,9 +12913,15 @@ func acSyncH(w http.ResponseWriter, r *http.Request) {
 		if ms-q.SAt > 5000 {
 			s = -1
 		}
-		out = append(out, acOut{id, q.Name, acR2(q.X), acR2(q.Z), acR2(q.R), q.A, e, s, q.Look, acR2(q.Y), cxLive[id]})
+		out = append(out, acOut{id, q.Name, acR2(q.X), acR2(q.Z), acR2(q.R), q.A, e, s, q.Look, acR2(q.Y), cxLive[id], q.Eq, q.Fc, 100 - q.Dmg})
 	}
-	js(w, map[string]any{"t": ms, "fix": fix, "n": len(rm.P), "here": len(out) + 1, "p": out, "xv": cxVerN})
+	res := map[string]any{"t": ms, "fix": fix, "n": len(rm.P), "here": len(out) + 1, "p": out, "xv": cxVerN, "hp": 100 - me.Dmg}
+	if me.Resp {
+		me.Resp = false
+		res["rz"] = "out"
+		res["fix"] = map[string]float64{"x": me.X, "z": me.Z}
+	}
+	js(w, res)
 }
 
 func acEmoteH(w http.ResponseWriter, r *http.Request) {
@@ -12955,7 +12975,7 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "Unknown place")
 			return
 		}
-	} else if z != "out" && z != "mall" && z != "cafe" && z != "show" && z != "gear" && !acPub[z] {
+	} else if z != "out" && z != "mall" && z != "cafe" && z != "show" && z != "gear" && !cxVil(z) && !cxCoZone(z) && !acPub[z] {
 		fail(w, 400, "Unknown place")
 		return
 	}
@@ -12977,6 +12997,15 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 		half = acTierHalf(acProf(who.ID).Tier)
 		mu.Unlock()
 	}
+	if cxCoZone(z) {
+		mu.Lock()
+		open := cxPlotEnterable(z)
+		mu.Unlock()
+		if !open {
+			fail(w, 404, "This building is closed")
+			return
+		}
+	}
 	acMu.Lock()
 	defer acMu.Unlock()
 	rm := acRooms[acWhere[who.ID]]
@@ -12985,6 +13014,10 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := rm.P[who.ID]
+	if p.Dmg >= 100 {
+		fail(w, 400, "You are knocked out")
+		return
+	}
 	if p.A >= 10 && z != "out" {
 		fail(w, 400, "Get out of your car first")
 		return
@@ -13004,6 +13037,10 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		if cxCoZone(p.Zone) {
+			d = cxCoDoor(p.Zone)
+			off = 3
+		}
 		p.Zone, p.X, p.Z, p.A, p.Half = "out", d[0], d[1]+off, 0, 0
 	} else {
 		door := z
@@ -13011,6 +13048,9 @@ func acZoneH(w http.ResponseWriter, r *http.Request) {
 			door = "apt"
 		}
 		d := acDoors[door]
+		if cxCoZone(z) {
+			d = cxCoDoor(z)
+		}
 		if !acEnterOK(z, p, d) { // you must be at the door
 			fail(w, 400, "Walk up to the door first")
 			return
@@ -13908,6 +13948,7 @@ type CxNPC struct {
 	X     float64 `json:"x"`
 	Z     float64 `json:"z"`
 	Dest  string  `json:"dest"`
+	Armed bool    `json:"armed"`
 }
 type CxLog struct {
 	TS   int64  `json:"ts"`
@@ -14172,6 +14213,9 @@ var cxGearCat = []cxGearDef{
 	{"disguise", "Disguise Kit", "🎭", "Lowers the wanted level one attempt gives you. Used up when chosen.", 250, 5},
 	{"legal", "Legal Aid Card", "📇", "Halves one fine when you pay it. Used up when chosen.", 400, 3},
 	{"cart", "Cargo Cart", "🛒", "Permanent: +25% on cargo yard and baggage work.", 220, 1},
+	{"blaster", "Toy Blaster", "🔫", "A harmless sci-fi toy: hold it and fire light pulses. No damage, just effects. Others see it too.", 350, 3},
+	{"medkit", "Medkit", "🩹", "Heals you fully after taking stun damage. Used up.", 80, 5},
+	{"vest", "Safety Vest", "🦺", "Permanent: you take 40% less stun damage from guards and raiders.", 300, 1},
 	{"radio", "Patrol Radio", "📻", "Permanent: your businesses notice incidents more often.", 150, 1},
 }
 
@@ -14286,7 +14330,7 @@ var cxCrates = map[string]struct {
 	X, Z float64
 	Val  int
 }{
-	"c1": {-150, -147, 140}, "c2": {-142, -147, 180}, "c3": {-134, -147, 220}, "c4": {-126, -147, 160},
+	"c1": {-9, -12, 140}, "c2": {-3, -12, 180}, "c3": {3, -12, 220}, "c4": {9, -12, 160},
 }
 
 const cxJobX, cxJobZ = -130.0, -129.6
@@ -14567,7 +14611,7 @@ func cxNPCView(n *CxNPC) map[string]any {
 		status = "unpaid"
 	}
 	return map[string]any{"id": n.ID, "name": n.Name, "role": n.Role, "roleName": d.Name, "kind": d.Kind, "plot": n.Plot, "cmd": n.Cmd, "wage": n.Wage,
-		"owed": n.Owed, "status": status, "car": n.Car, "x": n.X, "z": n.Z, "dest": n.Dest, "owner": n.Owner}
+		"owed": n.Owed, "status": status, "car": n.Car, "x": n.X, "z": n.Z, "dest": n.Dest, "owner": n.Owner, "armed": n.Armed}
 }
 func cxPlotView(id string, p *CityPlot) map[string]any {
 	b := cxBizOf(id)
@@ -14675,7 +14719,7 @@ func cxState(id string) map[string]any {
 		}(), "next": cxMax(0, int(cr.Next-t)), "busted": cr.Busted, "heists": cr.Heists, "decay": cxMax(0, int(cr.Last+90-t)), "busy": suspects},
 		"air": map[string]any{"status": as, "until": cxMax(0, int(until-t)), "crates": crates, "staff": staff, "jobLeft": cxMax(0, int(c.Cool["job:"+id]-t)),
 			"jobsToday": jobs, "jobBonus": cxAirBonus(id), "jobX": cxJobX, "jobZ": cxJobZ},
-		"notes": notes, "invites": cxInvitesFor(id), "xv": cxVerSnapshot(), "t": t,
+		"eq": cxEqOf(id), "hp": cxHpOf(id), "notes": notes, "invites": cxInvitesFor(id), "xv": cxVerSnapshot(), "t": t,
 	}
 }
 func cxVerSnapshot() int64 {
@@ -14740,8 +14784,13 @@ func cxWorldList(me string) []map[string]any {
 			out = append(out, view)
 			continue
 		}
+		inside := false
 		if zone != "out" {
-			continue
+			if zone == "co:"+n.Plot || (zone == "airport" && n.Plot == "airport") {
+				inside = true
+			} else {
+				continue
+			}
 		}
 		px, pz := 0.0, -33.0
 		if n.Plot == "airport" {
@@ -14753,13 +14802,13 @@ func cxWorldList(me string) []map[string]any {
 			}
 			px, pz = pd.X, pd.Z
 		}
-		if cxDist(px, pz, mx, mz) > 90 {
+		if !inside && cxDist(px, pz, mx, mz) > 90 {
 			continue
 		}
 		if !cxLeaseOK(n.ID, room, t) {
 			continue
 		}
-		view["px"], view["pz"] = px, pz
+		view["px"], view["pz"], view["ins"] = px, pz, inside
 		out = append(out, view)
 	}
 	return out
@@ -15275,8 +15324,8 @@ func cxActStartH(w http.ResponseWriter, r *http.Request) {
 	c := cx2()
 	t := now()
 	zone, px, pz, ok := cxWhere(who.ID)
-	if !ok || zone != "out" {
-		fail(w, 400, "Step outside first")
+	if !ok {
+		fail(w, 400, "Join the city first")
 		return
 	}
 	for tok, tk := range cxTasks {
@@ -15289,17 +15338,25 @@ func cxActStartH(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	tx, tz, okp := cxTargetPos(b.Kind, b.Target)
+	tzone, tx, tz, okp := cxInsidePos(b.Kind, b.Target)
 	if !okp {
 		fail(w, 400, "Unknown target")
 		return
 	}
-	radius := 16.0
-	if b.Kind != "cash" && b.Kind != "stock" {
+	if zone != tzone {
+		if tzone == "out" {
+			fail(w, 400, "Step outside first")
+		} else {
+			fail(w, 400, "Get inside first: enter the building and walk to the vault")
+		}
+		return
+	}
+	radius := 5.5
+	if b.Kind == "job" {
 		radius = 8
 	}
 	if cxDist(px, pz, tx, tz) > radius {
-		fail(w, 400, "Move closer first")
+		fail(w, 400, "Move closer to the vault")
 		return
 	}
 	cr := cxCrimeOf(who.ID)
@@ -15496,12 +15553,9 @@ func cxActFinishH(w http.ResponseWriter, r *http.Request) {
 	c := cx2()
 	cr := cxCrimeOf(who.ID)
 	zone, px, pz, ok := cxWhere(who.ID)
-	tx, tz, _ := cxTargetPos(tk.Kind, tk.Target)
-	rad := 22.0
-	if tk.Kind == "cargo" || tk.Kind == "job" {
-		rad = 14
-	}
-	if !ok || zone != "out" || cxDist(px, pz, tx, tz) > rad {
+	tzone, tx, tz, _ := cxInsidePos(tk.Kind, tk.Target)
+	rad := 9.0
+	if !ok || zone != tzone || cxDist(px, pz, tx, tz) > rad {
 		cr.Next = t + 60
 		cxBump()
 		save()
@@ -15754,7 +15808,7 @@ func cxTagH(w http.ResponseWriter, r *http.Request) {
 	}
 	mz, mx, mzz, ok1 := cxWhere(who.ID)
 	tz, tx, tzz, ok2 := cxWhere(b.ID)
-	if !ok1 || !ok2 || mz != "out" || tz != "out" || cxRoomOf(who.ID) != cxRoomOf(b.ID) || cxDist(mx, mzz, tx, tzz) > 6 {
+	if !ok1 || !ok2 || mz != tz || cxRoomOf(who.ID) != cxRoomOf(b.ID) || cxDist(mx, mzz, tx, tzz) > 6 {
 		fail(w, 400, "Get closer to the suspect")
 		return
 	}
@@ -16119,4 +16173,596 @@ func init() {
 	} {
 		http.HandleFunc(path, h)
 	}
+}
+
+// ---------- village houses, toy blaster ----------
+// The village has 16 one-storey houses (zones v1..v16). Doors face south; the layout matches the client.
+var cxVilX = []float64{-52, -42, -21.5, -9, 9, 21.5, 39, 52}
+
+func cxVil(z string) bool {
+	if len(z) < 2 || z[0] != 'v' {
+		return false
+	}
+	n, err := strconv.Atoi(z[1:])
+	return err == nil && n >= 1 && n <= 16
+}
+func cxEqOf(id string) int {
+	acMu.Lock()
+	defer acMu.Unlock()
+	rm := acRooms[acWhere[id]]
+	if rm == nil {
+		return 0
+	}
+	if p := rm.P[id]; p != nil {
+		return p.Eq
+	}
+	return 0
+}
+
+// The toy blaster is a harmless prop: it fires light pulses that do no damage. The server only tracks that it is held
+// and counts shots so other players in the same place can see the pulses.
+func cxEquipH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		On bool `json:"on"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	have := cxGearN(who.ID, "blaster")-cxArmedCount(who.ID) > 0
+	mu.Unlock()
+	if b.On && !have {
+		fail(w, 403, "Buy the Toy Blaster at the Gear Store first")
+		return
+	}
+	acMu.Lock()
+	defer acMu.Unlock()
+	rm := acRooms[acWhere[who.ID]]
+	if rm == nil || rm.P[who.ID] == nil {
+		fail(w, 404, "Join the city first")
+		return
+	}
+	v := 0
+	if b.On {
+		v = 1
+	}
+	if rm.P[who.ID].Eq != v {
+		rm.P[who.ID].Eq = v
+		cxVerN++
+	}
+	js(w, map[string]int{"eq": v})
+}
+func cxFireH(w http.ResponseWriter, r *http.Request) {
+	who := cxBegin(w, r, true, &struct{}{})
+	if who == nil {
+		return
+	}
+	acMu.Lock()
+	defer acMu.Unlock()
+	rm := acRooms[acWhere[who.ID]]
+	if rm == nil || rm.P[who.ID] == nil {
+		fail(w, 404, "Join the city first")
+		return
+	}
+	p := rm.P[who.ID]
+	if p.Eq != 1 {
+		fail(w, 400, "Equip the blaster first")
+		return
+	}
+	ms := time.Now().UnixMilli()
+	if ms-p.LastFire < 250 {
+		js(w, map[string]any{"ok": false})
+		return
+	}
+	p.LastFire = ms
+	p.Fc = (p.Fc + 1) % 1000
+	js(w, map[string]any{"ok": true, "f": p.Fc})
+}
+func init() {
+	for i, x := range cxVilX {
+		acDoors["v"+strconv.Itoa(i+1)] = [2]float64{x, -205}
+		acDoors["v"+strconv.Itoa(i+9)] = [2]float64{x, -237}
+	}
+	http.HandleFunc("/api/city/x/equip", cxEquipH)
+	http.HandleFunc("/api/city/x/fire", cxFireH)
+}
+
+// ---------- enterable companies and airport, health, guards, raider camp ----------
+// Combat is stylised and non-graphic: stun pulses, a knock-out and a respawn at the plaza. Nobody is hurt permanently.
+// Players' blasters only affect raiders and cost nothing to other players, so there is no player-vs-player griefing.
+func cxCoZone(z string) bool { return z == "airport" || (strings.HasPrefix(z, "co:") && len(z) > 3) }
+func cxCoDoor(z string) [2]float64 {
+	if z == "airport" {
+		return [2]float64{-138, -129.5}
+	}
+	if d := acPlotDefOf(z[3:]); d != nil {
+		return [2]float64{d.X, d.Z + 6.5}
+	}
+	return [2]float64{0, 0}
+}
+func cxPlotEnterable(z string) bool {
+	if z == "airport" {
+		return true
+	}
+	p := x18().Land[z[3:]]
+	return p != nil && p.Biz > 0
+}
+
+const cxVaultX, cxVaultZ = 0.0, -8.0
+const cxStockX, cxStockZ = -7.0, -8.0
+
+func cxInsidePos(kind, target string) (string, float64, float64, bool) {
+	switch kind {
+	case "cash":
+		return "co:" + target, cxVaultX, cxVaultZ, true
+	case "stock":
+		return "co:" + target, cxStockX, cxStockZ, true
+	case "cargo":
+		if c, ok := cxCrates[target]; ok {
+			return "airport", c.X, c.Z, true
+		}
+	case "job":
+		return "out", cxJobX, cxJobZ, true
+	}
+	return "", 0, 0, false
+}
+
+type cxCamp struct {
+	HP    [8]int
+	Clear int64
+}
+
+var cxCamps = map[string]*cxCamp{} // lobby id -> camp state (guarded by mu)
+var cxHitAt = map[string]int64{}
+
+const cxCampX, cxCampZ = -190.0, -468.0
+
+func cxRaiderPos(i int) (float64, float64) {
+	a := float64(i) * math.Pi / 4
+	return cxCampX + math.Cos(a)*9, cxCampZ + math.Sin(a)*9
+}
+func cxAlive(c *cxCamp) int {
+	n := 0
+	for _, h := range c.HP {
+		if h > 0 {
+			n++
+		}
+	}
+	return n
+}
+func cxCampOf(room string) *cxCamp {
+	c := cxCamps[room]
+	if c == nil {
+		c = &cxCamp{}
+		for i := range c.HP {
+			c.HP[i] = 60
+		}
+		cxCamps[room] = c
+	}
+	if cxAlive(c) == 0 && c.Clear > 0 && time.Now().UnixMilli()-c.Clear > 240000 {
+		for i := range c.HP {
+			c.HP[i] = 60
+		}
+		c.Clear = 0
+	}
+	return c
+}
+func cxArmedCount(owner string) int {
+	n := 0
+	for _, o := range cx2().NPC {
+		if o.Owner == owner && o.Armed {
+			n++
+		}
+	}
+	return n
+}
+func cxHpOf(id string) int {
+	acMu.Lock()
+	defer acMu.Unlock()
+	rm := acRooms[acWhere[id]]
+	if rm == nil || rm.P[id] == nil {
+		return 100
+	}
+	return 100 - rm.P[id].Dmg
+}
+
+type cxSnap struct {
+	ID, Room, Zone string
+	X, Z           float64
+	Dmg            int
+}
+
+func cxSnapshot() []cxSnap {
+	acMu.Lock()
+	defer acMu.Unlock()
+	out := []cxSnap{}
+	for rid, rm := range acRooms {
+		for id, p := range rm.P {
+			out = append(out, cxSnap{id, rid, p.Zone, p.X, p.Z, p.Dmg})
+		}
+	}
+	return out
+}
+
+// cxApplyDmg adds damage, heals slowly when nobody is hurting you, and respawns knocked-out players at the plaza.
+func cxApplyDmg(dmg map[string]int, ms int64) ([]string, int) {
+	acMu.Lock()
+	defer acMu.Unlock()
+	ko := []string{}
+	back := 0
+	for _, rm := range acRooms {
+		for id, p := range rm.P {
+			if v := dmg[id]; v > 0 && p.Dmg < 100 {
+				p.Dmg += v
+				p.HurtAt = ms
+				if p.Dmg >= 100 {
+					p.Dmg = 100
+					p.Down = ms + 7000
+					ko = append(ko, id)
+				}
+			} else if p.Dmg > 0 && p.Dmg < 100 && ms-p.HurtAt > 6000 {
+				p.Dmg = cxMax(0, p.Dmg-3)
+			}
+			if p.Dmg >= 100 && ms >= p.Down {
+				p.Dmg = 0
+				p.Zone, p.X, p.Z, p.Y, p.A, p.Half = "out", 0, 8, 0, 0, 0
+				p.Last = ms
+				p.Resp = true
+				back++
+			}
+		}
+	}
+	if len(ko) > 0 || back > 0 {
+		cxVerN++
+	}
+	return ko, back
+}
+func cxKnockedOut(id string) {
+	hadTask := false
+	for tok, tk := range cxTasks {
+		if tk.User != id {
+			continue
+		}
+		if tk.Kind == "cash" || tk.Kind == "stock" || tk.Kind == "cargo" {
+			hadTask = true
+		}
+		if tk.Kind == "cash" || tk.Kind == "stock" {
+			if p := x18().Land[tk.Target]; p != nil {
+				cxLogAdd(&cxBizOf(tk.Target).Inc, "stopped", 0, cxName(id)+" was stopped by security")
+				cxNote(p.Owner, "alert", "🛡 Your guards stopped an intruder at Plot "+strings.TrimPrefix(tk.Target, "p")+".")
+			}
+		}
+		delete(cxTasks, tok)
+	}
+	if hadTask {
+		cr := cxCrimeOf(id)
+		cxAddWanted(id, cr, 1)
+		cr.Next = now() + 300
+	}
+	fee := cxCharge(id, 40, "hospital bill")
+	cxNote(id, "police", "💫 You were knocked out. Hospital bill 🪙 "+strconv.Itoa(fee)+". You woke up at the plaza.")
+}
+func cxCombatTick() {
+	snaps := cxSnapshot()
+	if len(snaps) == 0 {
+		return
+	}
+	ms := time.Now().UnixMilli()
+	dmg := map[string]int{}
+	for _, s := range snaps {
+		if s.Dmg >= 100 {
+			continue
+		}
+		d := 0.0
+		switch {
+		case strings.HasPrefix(s.Zone, "co:"):
+			plot := s.Zone[3:]
+			p := x18().Land[plot]
+			tok := cxLastTok(s.ID)
+			if p == nil || p.Owner == s.ID || tok == "" {
+				break
+			}
+			if k := cxTasks[tok].Kind; k != "cash" && k != "stock" {
+				break
+			}
+			for _, n := range cxStaff(plot) {
+				if n.Role == "guard" && n.Owed == 0 {
+					if n.Armed {
+						d += 9
+					} else {
+						d += 5
+					}
+				}
+			}
+			if d > 0 {
+				d *= 1 + 0.15*float64(cxBizOf(plot).Sec)
+			}
+		case s.Zone == "airport":
+			if tok := cxLastTok(s.ID); tok != "" && cxTasks[tok].Kind == "cargo" {
+				d = 8
+				if st, _ := cxAirStatus(); st != "NORMAL" {
+					d = 12
+				}
+			}
+		case s.Zone == "out":
+			if cxDist(s.X, s.Z, cxCampX, cxCampZ) < 46 {
+				if n := cxAlive(cxCampOf(s.Room)); n > 0 {
+					d = float64(cxMin(30, 5*n))
+				}
+			}
+		}
+		if d <= 0 {
+			continue
+		}
+		red := 1.0
+		if cxGearN(s.ID, "vest") > 0 {
+			red -= 0.4
+		}
+		gn := 0
+		for _, n := range cx2().NPC {
+			if n.Owner == s.ID && n.Armed && n.Owed == 0 && (n.Cmd == "follow" || n.Cmd == "escort") {
+				gn++
+			}
+		}
+		red -= 0.15 * float64(cxMin(gn, 2))
+		if red < 0.25 {
+			red = 0.25
+		}
+		if v := int(math.Ceil(d * red)); v > 0 {
+			dmg[s.ID] = v
+		}
+	}
+	// armed bodyguards help against the raiders
+	for _, s := range snaps {
+		if s.Zone != "out" || s.Dmg >= 100 || cxDist(s.X, s.Z, cxCampX, cxCampZ) > 52 {
+			continue
+		}
+		c := cxCampOf(s.Room)
+		for _, n := range cx2().NPC {
+			if n.Owner != s.ID || !n.Armed || n.Owed > 0 || (n.Cmd != "follow" && n.Cmd != "escort") {
+				continue
+			}
+			best, bd := -1, 1e9
+			for i := range c.HP {
+				if c.HP[i] > 0 {
+					rx, rz := cxRaiderPos(i)
+					if dd := cxDist(rx, rz, s.X, s.Z); dd < bd {
+						best, bd = i, dd
+					}
+				}
+			}
+			if best >= 0 && bd < 50 {
+				c.HP[best] -= 6
+				if c.HP[best] <= 0 {
+					c.HP[best] = 0
+					if cxAlive(c) == 0 {
+						c.Clear = ms
+					}
+				}
+			}
+		}
+	}
+	ko, _ := cxApplyDmg(dmg, ms)
+	for _, id := range ko {
+		cxKnockedOut(id)
+	}
+	if len(ko) > 0 {
+		save()
+	}
+}
+func cxCombatLoop() {
+	for {
+		time.Sleep(time.Second)
+		mu.Lock()
+		cxCombatTick()
+		mu.Unlock()
+	}
+}
+
+func cxHitH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		I int `json:"i"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	zone, px, pz, ok := cxWhere(who.ID)
+	if !ok || zone != "out" || b.I < 0 || b.I > 7 {
+		fail(w, 400, "Nothing to hit here")
+		return
+	}
+	if cxEqOf(who.ID) != 1 {
+		fail(w, 400, "Equip your blaster first")
+		return
+	}
+	ms := time.Now().UnixMilli()
+	if ms-cxHitAt[who.ID] < 220 {
+		js(w, map[string]any{"ok": false})
+		return
+	}
+	cxHitAt[who.ID] = ms
+	c := cxCampOf(cxRoomOf(who.ID))
+	rx, rz := cxRaiderPos(b.I)
+	if c.HP[b.I] <= 0 || cxDist(px, pz, rx, rz) > 48 {
+		js(w, map[string]any{"ok": false, "hp": c.HP[b.I]})
+		return
+	}
+	c.HP[b.I] -= 15
+	if c.HP[b.I] <= 0 {
+		c.HP[b.I] = 0
+		if cxAlive(c) == 0 {
+			c.Clear = ms
+			cxNote(who.ID, "camp", "🏴 The raiders' hideout is clear. Open the treasure chest!")
+		}
+	}
+	js(w, map[string]any{"ok": true, "hp": c.HP[b.I]})
+}
+func cxCampH(w http.ResponseWriter, r *http.Request) {
+	who := cxBegin(w, r, false, nil)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	c := cxCampOf(cxRoomOf(who.ID))
+	hp := []int{}
+	for _, h := range c.HP {
+		hp = append(hp, h)
+	}
+	left := 0
+	if cxAlive(c) == 0 && c.Clear > 0 {
+		left = cxMax(0, int((240000-(time.Now().UnixMilli()-c.Clear))/1000))
+	}
+	t := now()
+	js(w, map[string]any{"x": cxCampX, "z": cxCampZ, "hp": hp, "cleared": cxAlive(c) == 0, "respawn": left, "chestWait": cxMax(0, int(cx2().Cool["chest:"+who.ID]-t)), "my": cxHpOf(who.ID)})
+}
+func cxChestH(w http.ResponseWriter, r *http.Request) {
+	who := cxBegin(w, r, true, &struct{}{})
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	zone, px, pz, ok := cxWhere(who.ID)
+	if !ok || zone != "out" || cxDist(px, pz, cxCampX, cxCampZ-12) > 7 {
+		fail(w, 400, "Walk up to the treasure chest")
+		return
+	}
+	c := cxCampOf(cxRoomOf(who.ID))
+	if cxAlive(c) > 0 {
+		fail(w, 403, "The raiders are still guarding it")
+		return
+	}
+	cl := cx2()
+	t := now()
+	if left := cl.Cool["chest:"+who.ID] - t; left > 0 {
+		fail(w, 429, "You already looted it. Come back in "+strconv.Itoa(int(left/60)+1)+" min")
+		return
+	}
+	cl.Cool["chest:"+who.ID] = t + 900
+	got := 150 + cxRnd(121)
+	cxPay(who.ID, got)
+	ledger(who.ID, got, "city", "Amlink City treasure")
+	acLogTx(who.ID, "treasure", -got)
+	extra := ""
+	if cxRnd(100) < 40 && cxGearN(who.ID, "medkit") < 5 {
+		cxGearAdd(who.ID, "medkit", 1)
+		extra = " and a Medkit"
+	}
+	save()
+	v := cxState(who.ID)
+	v["msg"] = "💰 Treasure! +🪙 " + strconv.Itoa(got) + extra
+	js(w, v)
+}
+func cxUseH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Item string `json:"item"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if b.Item != "medkit" || cxGearN(who.ID, "medkit") < 1 {
+		fail(w, 400, "You don't have that")
+		return
+	}
+	if !cxThrottle("use:"+who.ID, 4) {
+		fail(w, 429, "One moment")
+		return
+	}
+	acMu.Lock()
+	rm := acRooms[acWhere[who.ID]]
+	healed := false
+	if rm != nil && rm.P[who.ID] != nil && rm.P[who.ID].Dmg > 0 && rm.P[who.ID].Dmg < 100 {
+		rm.P[who.ID].Dmg = 0
+		healed = true
+	}
+	acMu.Unlock()
+	if !healed {
+		fail(w, 400, "You're not hurt")
+		return
+	}
+	cxGearAdd(who.ID, "medkit", -1)
+	save()
+	js(w, cxState(who.ID))
+}
+
+var cxPickSpots = map[string][2]float64{"green": {5, -213}, "plaza": {9, 9}}
+
+func cxPickupH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Spot string `json:"spot"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	sp, ok := cxPickSpots[b.Spot]
+	zone, px, pz, ok2 := cxWhere(who.ID)
+	if !ok || !ok2 || zone != "out" || cxDist(px, pz, sp[0], sp[1]) > 5 {
+		fail(w, 400, "Walk up to the blaster rack")
+		return
+	}
+	if cxGearN(who.ID, "blaster") >= 1 {
+		fail(w, 409, "You already carry a blaster. Buy spares at the Gear Store to arm your bodyguards")
+		return
+	}
+	cxGearAdd(who.ID, "blaster", 1)
+	save()
+	js(w, cxState(who.ID))
+}
+func cxArmH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID string `json:"id"`
+		On bool   `json:"on"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	n := cx2().NPC[b.ID]
+	if n == nil || n.Owner != who.ID {
+		fail(w, 404, "That NPC doesn't work for you")
+		return
+	}
+	k := cxRoles[n.Role].Kind
+	if k != "comp" && k != "guard" && n.Role != "air_guard" {
+		fail(w, 400, "This NPC can't carry a blaster")
+		return
+	}
+	if b.On {
+		if n.Armed {
+			fail(w, 409, n.Name+" is already armed")
+			return
+		}
+		if cxGearN(who.ID, "blaster")-cxArmedCount(who.ID) < 1 {
+			fail(w, 409, "You need a spare Toy Blaster (pick one up or buy one at the Gear Store)")
+			return
+		}
+		n.Armed = true
+	} else {
+		n.Armed = false
+	}
+	cxBump()
+	save()
+	js(w, cxState(who.ID))
+}
+func init() {
+	for path, h := range map[string]http.HandlerFunc{
+		"/api/city/x/hit": cxHitH, "/api/city/x/camp": cxCampH, "/api/city/x/chest": cxChestH, "/api/city/x/use": cxUseH,
+		"/api/city/x/pickup": cxPickupH, "/api/city/x/arm": cxArmH,
+	} {
+		http.HandleFunc(path, h)
+	}
+	go cxCombatLoop()
 }
