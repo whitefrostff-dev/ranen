@@ -5244,8 +5244,104 @@ try{
  const matT=(c,kind,rx,ry)=>{const t=pat(kind).clone();t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);t.needsUpdate=true;return new THREE.MeshLambertMaterial({color:c,map:t})};
  const blobG=new THREE.CircleGeometry(.6,16),blobM=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.3,depthWrite:false});
  // ---------- avatar ----------
- const BIGS=1,BK=1;
- const makeAvatar=(L)=>{const g=new THREE.Group(),sk=mat(SKIN[L[0]]??SKIN[1]),top=mat(TOPC[L[2]]??TOPC[0]),bot=mat(BOTC[L[3]]??BOTC[0]),hc=mat(HAIRC[L[1]]??HAIRC[1]);
+ // ---------- characters: five playable people with painted faces (3 boys, 2 girls; two are for sale) ----------
+ const CHARS=[
+  {n:'Ethan',sex:'m',skin:0xf0c8a0,eye:0x3a79c9,hair:0x5b3a22,hs:'side',brow:0x4a3020,top:0xf4f4f6,topK:'tee',bot:0x35527f,botK:'jeans',shoe:0xf2f2f2,price:0,bio:'Easy-going explorer with a friendly smile.'},
+  {n:'Marcus',sex:'m',skin:0x8a5a3c,eye:0x3b2415,hair:0x141414,hs:'fade',brow:0x151515,top:0x4b5563,topK:'hoodie',bot:0x1f2937,botK:'jeans',shoe:0x222222,beard:1,price:0,bio:'Calm, strong and loyal to his crew.'},
+  {n:'Kai',sex:'m',skin:0xe8c19a,eye:0x2a1b10,hair:0x0d0d10,hs:'swept',brow:0x0d0d10,top:0x1a1a1f,topK:'jacket',bot:0x2b2b33,botK:'pants',shoe:0xc0392b,shades:1,price:500,bio:'Sharp, stylish and always one step ahead.'},
+  {n:'Maya',sex:'f',skin:0xd9a574,eye:0x2f8f5b,hair:0x3a2216,hs:'long',brow:0x35210f,top:0xf5c542,topK:'tee',bot:0x2f4f7a,botK:'jeans',shoe:0xffffff,lips:0xc4586a,price:0,bio:'Bright, curious and always up for an adventure.'},
+  {n:'Zara',sex:'f',skin:0x5a3a2a,eye:0x3a2515,hair:0x0f0f12,hs:'braids',brow:0x0f0f12,top:0xff4d8d,topK:'sports',bot:0x1b1b22,botK:'joggers',shoe:0xffffff,lips:0xa02d4d,price:650,bio:'A fearless athlete in her sports crop top and joggers.'}];
+ const SPH=new THREE.SphereGeometry(1,20,14),CYL=new THREE.CylinderGeometry(1,1,1,16),BOXG=new THREE.BoxGeometry(1,1,1),CONEG=new THREE.ConeGeometry(1,1,12);
+ const FACEG=new THREE.SphereGeometry(1,24,18,Math.PI/2-.85,1.7,Math.PI/2-.78,1.5);
+ const DOME=(th)=>new THREE.SphereGeometry(1,24,14,0,Math.PI*2,0,th);
+ const lm={};const lam=(c)=>lm[c]||(lm[c]=new THREE.MeshLambertMaterial({color:c}));
+ const hexS=(c)=>'#'+c.toString(16).padStart(6,'0');
+ const faceCache={};
+ const faceTex=(c,skin)=>{const key=c.n+skin;if(faceCache[key])return faceCache[key];
+  const W=256,H=256,cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');const f=c.sex==='f';
+  g.fillStyle=hexS(skin);g.fillRect(0,0,W,H);
+  const sh=g.createRadialGradient(W/2,H*.46,8,W/2,H*.5,W*.58);sh.addColorStop(0,'rgba(255,255,255,.12)');sh.addColorStop(1,'rgba(0,0,0,.18)');g.fillStyle=sh;g.fillRect(0,0,W,H);
+  const eyeY=118,ex=[86,170];
+  // cheeks
+  g.fillStyle=f?'rgba(220,90,100,.22)':'rgba(200,90,80,.12)';[70,186].forEach(x=>{g.beginPath();g.ellipse(x,164,20,12,0,0,7);g.fill()});
+  // eye sockets (soft shadow)
+  g.fillStyle='rgba(60,30,20,.16)';ex.forEach(x=>{g.beginPath();g.ellipse(x,eyeY-1,25,15,0,0,7);g.fill()});
+  // eyes
+  ex.forEach((x,i)=>{g.fillStyle='#fbfbfb';g.beginPath();g.ellipse(x,eyeY,17,10,0,0,7);g.fill();
+   g.fillStyle=hexS(c.eye);g.beginPath();g.arc(x,eyeY,8.6,0,7);g.fill();g.fillStyle='rgba(0,0,0,.35)';g.beginPath();g.arc(x,eyeY,8.6,.2,Math.PI-.2);g.fill();
+   g.fillStyle='#050505';g.beginPath();g.arc(x,eyeY,4.4,0,7);g.fill();g.fillStyle='#fff';g.beginPath();g.arc(x-3,eyeY-3.5,2.4,0,7);g.fill();g.beginPath();g.arc(x+3,eyeY+2.5,1.1,0,7);g.fill();
+   g.strokeStyle='rgba(20,10,5,.9)';g.lineWidth=f?3.4:2.6;g.beginPath();g.ellipse(x,eyeY,17,10,0,Math.PI*1.05,Math.PI*1.95);g.stroke();
+   if(f){g.lineWidth=2;for(let k=0;k<4;k++){const a=Math.PI*(1.15+k*.22);g.beginPath();g.moveTo(x+Math.cos(a)*17,eyeY+Math.sin(a)*10);g.lineTo(x+Math.cos(a)*22,eyeY+Math.sin(a)*15);g.stroke()}}
+   g.strokeStyle='rgba(90,50,35,.35)';g.lineWidth=1.6;g.beginPath();g.ellipse(x,eyeY+1,17,10,0,.15,Math.PI-.15);g.stroke()});
+  // eyebrows
+  g.strokeStyle=hexS(c.brow);g.lineCap='round';g.lineWidth=f?5:8;[[60,92,84,82,110,86],[196,92,172,82,146,86]].forEach(([a,b,cx1,cy1,d,e])=>{g.beginPath();g.moveTo(a,b);g.quadraticCurveTo(cx1,cy1,d,e);g.stroke()});
+  // nose
+  g.strokeStyle='rgba(90,50,35,.35)';g.lineWidth=3;g.beginPath();g.moveTo(121,128);g.quadraticCurveTo(116,160,112,168);g.stroke();g.beginPath();g.moveTo(135,128);g.quadraticCurveTo(140,160,144,168);g.stroke();
+  g.fillStyle='rgba(60,25,15,.5)';[116,140].forEach(x=>{g.beginPath();g.ellipse(x,172,5,3,0,0,7);g.fill()});
+  g.fillStyle='rgba(255,255,255,.12)';g.beginPath();g.ellipse(128,150,5,16,0,0,7);g.fill();
+  // mouth
+  const lipC=c.lips?hexS(c.lips):'rgba(150,70,60,.75)';
+  g.fillStyle=lipC;g.beginPath();g.moveTo(98,204);g.quadraticCurveTo(113,194,128,198);g.quadraticCurveTo(143,194,158,204);g.quadraticCurveTo(128,212,98,204);g.fill();
+  g.beginPath();g.moveTo(100,205);g.quadraticCurveTo(128,236,156,205);g.quadraticCurveTo(128,214,100,205);g.fill();
+  g.fillStyle='rgba(255,255,255,.2)';g.beginPath();g.ellipse(128,218,10,3,0,0,7);g.fill();
+  g.strokeStyle='rgba(60,20,20,.75)';g.lineWidth=2.4;g.beginPath();g.moveTo(98,204);g.quadraticCurveTo(128,214,158,204);g.stroke();
+  // stubble / beard shadow
+  if(c.beard){g.fillStyle='rgba(15,10,8,.5)';for(let i=0;i<520;i++){const a=Math.random()*Math.PI,r=Math.random();const x=128+Math.cos(a)*(40+r*62)*(Math.random()<.5?1:-1),y=186+Math.sin(a)*48*r+10;if(y>176&&Math.hypot(x-128,(y-206)*.8)>16)g.fillRect(x,y,2,2)}}
+  // fade the edges so the face patch melts into the head
+  g.globalCompositeOperation='destination-in';const m=g.createRadialGradient(W/2,H/2,W*.3,W/2,H/2,W*.5);m.addColorStop(0,'rgba(0,0,0,1)');m.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=m;g.fillRect(0,0,W,H);g.globalCompositeOperation='source-over';
+  const t=new THREE.CanvasTexture(cv);t.colorSpace=THREE.SRGBColorSpace;faceCache[key]=t;return t};
+ const faceMats={};const faceMat=(c,skin)=>{const k=c.n+skin;return faceMats[k]||(faceMats[k]=new THREE.MeshLambertMaterial({map:faceTex(c,skin),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}))};
+ const pm=(geo,m,sx,sy,sz,x,y,z,par)=>{const o=new THREE.Mesh(geo,m);o.scale.set(sx,sy,sz);o.position.set(x,y,z);if(par)par.add(o);return o};
+ const charHash=(L)=>{let h=7;const s=(L||[]).join(',');for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h%CHARS.length};
+ const makeChar=(L,ch,opt)=>{L=L||[1,1,0,0,0];opt=opt||{};const id=ch===undefined||ch===null||ch<0||ch>=CHARS.length?charHash(L):ch,C=CHARS[id];const g=new THREE.Group();
+  // wardrobe items recolour the preset (default look keeps the preset exactly)
+  const skinC=(L[0]!==1&&SKIN[L[0]]!==undefined)?SKIN[L[0]]:C.skin,hairC=(L[1]!==1&&HAIRC[L[1]]!==undefined)?HAIRC[L[1]]:C.hair;
+  const topC=opt.top!==undefined?opt.top:(L[2]>0&&TOPC[L[2]]!==undefined)?TOPC[L[2]]:C.top,botC=opt.bot!==undefined?opt.bot:(L[3]>0&&BOTC[L[3]]!==undefined)?BOTC[L[3]]:C.bot;
+  const topK=opt.topK||C.topK,botK=C.botK,sk=lam(skinC),tp=lam(topC),bt=lam(botC),hr=lam(hairC),shoe=lam(C.shoe),f=C.sex==='f',sports=topK==='sports';
+  // legs: thigh, calf and shoe, hinged at the hip so the walk animation still works
+  const legs=[-1,1].map(s=>{const p=new THREE.Group();p.position.set(s*.13,.88,0);pm(CYL,bt,.105,.44,.105,0,-.22,0,p);pm(CYL,bt,.085,.44,.085,0,-.66,0,p);pm(BOXG,shoe,.17,.1,.3,0,-.83,.05,p);pm(BOXG,lam(0xeeeeee),.18,.04,.32,0,-.87,.05,p);
+   if(botK==='joggers'){pm(BOXG,lam(0xffffff),.012,.8,.04,s*.105,-.4,0,p)}if(botK==='jeans'){pm(BOXG,lam(0x1c2b45),.2,.025,.2,0,-.5,0,p)}g.add(p);return p});
+  // torso
+  const w=f?.235:.265,d=f?.155:.175;
+  if(sports){pm(CYL,sk,.222,.2,.15,0,1.04,0,g);pm(CYL,tp,.25,.15,.165,0,1.25,0,g);pm(BOXG,lam(0xffffff),.22,.012,.17,0,1.18,.02,g);[-1,1].forEach(s=>pm(BOXG,tp,.03,.14,.12,s*.12,1.38,0,g))}
+  else{pm(CYL,tp,w,.6,d,0,1.12,0,g);if(topK==='hoodie'){pm(BOXG,lam(0x3a4150),.3,.14,.04,0,.98,.17,g);const h=pm(new THREE.TorusGeometry(1,.3,8,16),tp,.13,.13,.13,0,1.46,-.1,g);h.rotation.x=Math.PI/2.4}
+   if(topK==='jacket'){pm(BOXG,lam(0xf2f2f2),.17,.46,.02,0,1.15,d+.01,g);[-1,1].forEach(s=>{const l=pm(BOXG,lam(0x2b2b33),.07,.4,.02,s*.09,1.2,d+.025,g);l.rotation.z=s*-.18});pm(BOXG,lam(0xc0392b),.012,.5,.02,0,1.12,d+.04,g)}}
+  pm(CYL,bt,w*.98,.2,d*.98,0,.9,0,g);pm(BOXG,lam(0x151515),w*2,.045,d*2,0,.99,0,g);
+  [-1,1].forEach(s=>pm(SPH,sports?sk:tp,.11,.11,.11,s*(w+.03),1.38,0,g));
+  // arms
+  const long=topK==='hoodie'||topK==='jacket',arms=[-1,1].map(s=>{const p=new THREE.Group();p.position.set(s*(w+.085),1.38,0);const sl=sports?sk:tp;pm(CYL,sl,.075,.32,.075,0,-.17,0,p);pm(CYL,long?tp:sk,.062,.3,.062,0,-.47,0,p);if(long)pm(CYL,lam(0x20242c),.066,.04,.066,0,-.63,0,p);pm(SPH,sk,.062,.062,.062,0,-.67,0,p);g.add(p);return p});
+  // neck, head, face
+  pm(CYL,sk,.07,.14,.07,0,1.52,0,g);
+  const hg=new THREE.Group();hg.position.set(0,1.76,0);hg.scale.set(.245,.292,.26);g.add(hg);hg.add(new THREE.Mesh(SPH,sk));const face=new THREE.Mesh(FACEG,faceMat(C,skinC));face.scale.setScalar(1.012);hg.add(face);
+  pm(SPH,sk,.17,.14,.17,0,1.575,.075,g);pm(SPH,sk,.034,.052,.04,0,1.71,.255,g);[-1,1].forEach(s=>pm(SPH,sk,.045,.06,.03,s*.246,1.74,.0,g));
+  // hair
+  const hs=C.hs;const dome=(th,k)=>{const m=new THREE.Mesh(DOME(th),hr);m.scale.set(1.06*k,1.07*k,1.07*k);hg.add(m);return m};
+  if(hs==='fade'){dome(1.02,1);pm(SPH,hr,.06,.02,.14,0,1.99,.06,g)}
+  else if(hs==='side'){dome(1.22,1);const fr=pm(BOXG,hr,.2,.07,.08,-.04,1.93,.2,g);fr.rotation.z=.25;pm(SPH,hr,.09,.12,.12,-.18,1.84,.05,g)}
+  else if(hs==='swept'){dome(1.2,1);pm(SPH,hr,.12,.1,.2,0,2.02,.04,g);pm(BOXG,hr,.2,.07,.12,.02,1.96,.2,g);[-1,1].forEach(s=>pm(BOXG,hr,.025,.1,.05,s*.245,1.72,.03,g))}
+  else if(hs==='long'){dome(1.26,1);pm(CYL,hr,.27,.55,.11,0,1.45,-.15,g);[-1,1].forEach(s=>{pm(CYL,hr,.055,.34,.075,s*.25,1.56,-.02,g);pm(SPH,hr,.07,.07,.08,s*.25,1.38,-.02,g)});pm(BOXG,hr,.24,.05,.07,0,1.95,.2,g)}
+  else if(hs==='braids'){dome(1.18,1);pm(SPH,hr,.1,.1,.1,0,2.06,-.12,g);const pt=pm(CYL,hr,.05,.42,.05,0,1.86,-.26,g);pt.rotation.x=.55;[-1,1].forEach(s=>{pm(CYL,hr,.04,.46,.04,s*.14,1.32,-.19,g);[0,1,2].forEach(i=>pm(SPH,lam(0xffffff),.032,.032,.032,s*.14,1.12+i*.1,-.19,g))});pm(BOXG,lam(0xff4d8d),.46,.045,.04,0,1.96,.12,g);[-1,1].forEach(s=>{const e=new THREE.Mesh(new THREE.TorusGeometry(1,.14,6,14),lam(0xf5c542));e.scale.set(.06,.06,.06);e.position.set(s*.255,1.64,.02);e.rotation.y=Math.PI/2;g.add(e)})}
+  if(C.shades){pm(BOXG,lam(0x050505),.1,.055,.04,-.095,1.775,.245,g);pm(BOXG,lam(0x050505),.1,.055,.04,.095,1.775,.245,g);pm(BOXG,lam(0x050505),.1,.018,.03,0,1.785,.25,g)}
+  if(opt.cap){const cp=pm(CYL,lam(opt.cap),.29,.1,.29,0,1.99,0,g);pm(BOXG,lam(opt.cap),.34,.03,.2,0,1.95,.24,g);pm(CYL,lam(0xf5c542),.03,.03,.03,0,2.0,.28,g)}
+  if(opt.mask)pm(BOXG,lam(0x151515),.3,.13,.2,0,1.62,.12,g);
+  // accessories from the wardrobe
+  const ac=L[4]??0,hc=hr,mat2=(c,e)=>e!==undefined?new THREE.MeshLambertMaterial({color:c,emissive:e}):lam(c);
+  if(ac===1){pm(CYL,mat2(0xe74c3c),.28,.1,.28,0,2.0,0,g);pm(BOXG,mat2(0xe74c3c),.3,.03,.22,0,1.95,.25,g)}
+  else if(ac===2){[-1,1].forEach(s=>pm(new THREE.TorusGeometry(1,.3,6,14),mat2(0x111111),.06,.06,.06,s*.26,1.7,0,g))}
+  else if(ac===3){const t=pm(new THREE.TorusGeometry(1,.14,6,16),mat2(0x222222),.3,.3,.3,0,1.8,0,g);t.rotation.y=Math.PI/2;[-1,1].forEach(s=>pm(CYL,mat2(0xff4d6d),.09,.09,.09,s*.3,1.76,0,g).rotation.z=Math.PI/2)}
+  else if(ac===4){for(let i=0;i<5;i++){const a=i/5*Math.PI*2;pm(CONEG,mat2(0xffd54a,0x6b5200),.05,.16,.05,Math.cos(a)*.2,2.12,Math.sin(a)*.2,g)}}
+  else if(ac===5){[-1,1].forEach(s=>{const w2=pm(BOXG,mat2(0xffffff,0x445566),.5,.8,.04,s*.38,1.4,-.3,g);w2.rotation.z=s*-.4;w2.rotation.y=s*.5})}
+  else if(ac===6){const t=pm(new THREE.TorusGeometry(1,.14,6,16),mat2(0xffe27a,0x8a6d00),.24,.24,.24,0,2.2,0,g);t.rotation.x=Math.PI/2}
+  else if(ac===7){[-1,1].forEach(x=>pm(BOXG,mat2(0x050505),.2,.11,.04,x*.11,1.78,.26,g));pm(BOXG,mat2(0x050505),.08,.04,.04,0,1.79,.26,g)}
+  else if(ac===8){pm(BOXG,mat2(0x7a4b2a),.5,.62,.25,0,1.2,-.36,g);pm(BOXG,mat2(0x5b3a21),.4,.25,.05,0,1.05,-.5,g)}
+  else if(ac===9){const sc=pm(new THREE.TorusGeometry(1,.2,6,16),mat2(0xd63031),.27,.27,.27,0,1.5,0,g);sc.rotation.x=Math.PI/2;pm(BOXG,mat2(0xd63031),.12,.45,.05,.12,1.25,.3,g)}
+  else if(ac===10){[-1,1].forEach(x=>pm(CONEG,hc,.09,.22,.09,x*.17,2.1,0,g))}
+  else if(ac===11){[-1,1].forEach(x=>pm(new THREE.CapsuleGeometry(.5,1,4,8),mat2(0xffffff),.07,.36,.07,x*.1,2.34,0,g))}
+  else if(ac===12){pm(CONEG,mat2(0x3b2f8f),.32,.75,.32,0,2.4,0,g);pm(CYL,mat2(0x3b2f8f),.46,.04,.46,0,2.03,0,g)}
+  g.traverse(o=>{if(o.isMesh)o.castShadow=true});const bl=new THREE.Mesh(blobG,blobM);bl.rotation.x=-Math.PI/2;bl.position.y=.03;g.add(bl);
+  g.userData={legs,arms,sig:L.join(','),ph:Math.random()*6,ch:id};return g};
+ const BIGS=1.3,BK=1.3;
+ const makeAvatarOld=(L)=>{const g=new THREE.Group(),sk=mat(SKIN[L[0]]??SKIN[1]),top=mat(TOPC[L[2]]??TOPC[0]),bot=mat(BOTC[L[3]]??BOTC[0]),hc=mat(HAIRC[L[1]]??HAIRC[1]);
   const body=mesh(G.cap,top,.62,.62,.4,0,1.05,0,g),head=mesh(G.sph,sk,.27,.27,.27,0,1.72,0,g);
   const legs=[-1,1].map(s=>{const p=new THREE.Group();p.position.set(s*.15,.75,0);mesh(G.box,bot,.2,.7,.22,0,-.35,0,p);g.add(p);return p});
   const arms=[-1,1].map(s=>{const p=new THREE.Group();p.position.set(s*.4,1.3,0);mesh(G.cap,top,.17,.3,.17,0,-.28,0,p);g.add(p);return p});
@@ -5266,6 +5362,7 @@ try{
   else if(ac===11){[-1,1].forEach(x=>mesh(G.cap,mat(0xffffff),.07,.36,.07,x*.1,2.28,0,g))}
   else if(ac===12){mesh(G.cone,mat(0x3b2f8f),.32,.75,.32,0,2.35,0,g);mesh(G.cyl,mat(0x3b2f8f),.46,.04,.46,0,1.97,0,g)}
   g.traverse(o=>{if(o.isMesh)o.castShadow=true});const bl=new THREE.Mesh(blobG,blobM);bl.rotation.x=-Math.PI/2;bl.position.y=.03;g.add(bl);g.userData={legs,arms,sig:L.join(','),ph:Math.random()*6};return g};
+ const makeAvatar=(L,ch,opt)=>{try{return makeChar(L,ch,opt)}catch(e){console.error('avatar',e);return makeAvatarOld(L)}};
  const animAvatar=(g,a,t,hy)=>{const u=g.userData,L=u.legs,A=u.arms;g.scale.setScalar(BIGS);
   if(u.rip&&a!==5)u.rip.visible=false;
   if(a===5){const sw=Math.sin(t*5+u.ph);L[0].rotation.x=sw*.5;L[1].rotation.x=-sw*.5;A[0].rotation.x=-1.9+sw*.9;A[1].rotation.x=-1.9-sw*.9;g.position.y=-.62+Math.sin(t*3+u.ph)*.04;if(!u.rip){u.rip=new THREE.Mesh(G.tor,new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.55,depthWrite:false}));u.rip.rotation.x=Math.PI/2;g.add(u.rip)}u.rip.visible=true;u.rip.position.y=.7;const k=.85+((t*1.4+u.ph)%1)*.5;u.rip.scale.set(k,k,k);u.rip.material.opacity=Math.max(0,.6-(k-.85));return}
@@ -5684,7 +5781,7 @@ try{
  const rebuildFurniture=()=>{const W=worlds.apt;if(!W)return;while(W.fg.children.length)W.fg.remove(W.fg.children[0]);edit.items.forEach((it,i)=>{const f=furn(it.id.slice(4));f.position.set(it.x,0,it.z);f.rotation.y=it.rot*Math.PI/2;f.traverse(o=>o.userData.idx=i);if(i===edit.sel)bx(1.2,.05,1.2,0x4da3ff,0,.03,0,f,0x2266cc);W.fg.add(f)})};
  await buildOutside();prog(75,'Furnishing interiors…');await tick();buildMall();buildCafe();buildShow();buildLobby();buildNamed();
  // ---------- avatars ----------
- const myAv=makeAvatar(me.look);scene.add(myAv);const myName=label('You',.5);myName.position.y=2.5;myAv.add(myName);
+ const myAv=makeAvatar(me.look,me.char);scene.add(myAv);const myName=label('You',.5);myName.position.y=2.5;myAv.add(myName);
  const remote=new Map();let myBub=null,myBubT=0;
  const setBub=(grp,ref,txt,emoji,sec)=>{if(ref.b){grp.remove(ref.b);ref.b.material.map.dispose();ref.b.material.dispose()}ref.b=bubble(txt,emoji);ref.b.position.y=emoji?3.1:3.3;grp.add(ref.b);ref.bt=sec};
  const mine={};const nameSprites=[];let drv=null,jmpT=-1,isSq=false,followCam=store('amc_follow',true),balT=0,landT=0,landList=[],landSig='',landG=null;
@@ -5879,9 +5976,9 @@ try{
   try{const r=await api('sync',{x:+pos.x.toFixed(2),z:+pos.z.toFixed(2),r:+pos.h.toFixed(2),y:+FY.toFixed(2),a:pos.a>=10?10:pos.a});
    if(fails>=2)ui.bn.style.display='none';fails=0;roomN=r.n;if(r.fix){pos.x=r.fix.x;pos.z=r.fix.z}if(CXH.sync)CXH.sync(r);
    ui.zn.textContent=zoneName()+' · 👥 '+(zone!=='out'?r.here:r.n)+'/'+(zone==='out'?15:10)+(code&&zone==='out'?' · '+code:'');
-   const seen=new Set();for(const p of r.p){seen.add(p.id);let a=remote.get(p.id);const sig=p.l.join(',');
+   const seen=new Set();for(const p of r.p){seen.add(p.id);let a=remote.get(p.id);const sig=p.l.join(',')+'|'+(p.c||0);
     if(a&&a.sig!==sig){scene.remove(a.g);remote.delete(p.id);a=null}
-    if(!a){const g=makeAvatar(p.l);g.userData.pid=p.id;g.position.set(p.x,0,p.z);const nm=label(p.n,.5);nm.position.y=2.5;g.add(nm);scene.add(g);a={g,nm,id:p.id,sig,name:p.n,tx:p.x,tz:p.z,th:p.r,a:p.a,e:-1,s:-1,b:null,bt:0};remote.set(p.id,a)}
+    if(!a){const g=makeAvatar(p.l,p.c);g.userData.pid=p.id;g.position.set(p.x,0,p.z);const nm=label(p.n,.5);nm.position.y=2.5;g.add(nm);scene.add(g);a={g,nm,id:p.id,sig,name:p.n,tx:p.x,tz:p.z,th:p.r,a:p.a,e:-1,s:-1,b:null,bt:0};remote.set(p.id,a)}
     a.tx=p.x;a.tz=p.z;a.th=p.r;a.ty=p.y||0;if(p.a===4&&a.a!==4)a.jt=clock;a.a=p.a;if(p.a>=10)setCar(a.g,p.a-10);else setCar(a.g,null);
     if(p.e>=0&&p.e!==a.e&&!muted.has(p.id))setBub(a.g,a,EM[p.e],true,3);a.e=p.e;
     if(p.s>=0&&p.s!==a.s&&!muted.has(p.id))setBub(a.g,a,PH[p.s],false,4);a.s=p.s}
@@ -5951,7 +6048,7 @@ try{
   <b>Recent activity</b>${tx.length?tx.map(t=>`<div class="ms"><div>${txName(t.item||'')}<br><small>${new Date((t.ts||0)*1000).toLocaleString()}</small></div><b style="color:${t.price<0?'#46c26b':'#e5484d'}">${t.price<0?'+':'-'}🪙 ${fmt(Math.abs(t.price))}</b></div>`).join(''):'<small>No activity yet.</small>'}`);
   $('.cx',p).onclick=closePanel;p.querySelectorAll('[data-colall]').forEach(el=>el.onclick=async()=>{if(await landAct('landcollect',{id:'all'}))openAccount()})}
  const openMenu=()=>{const it=[['☕','Latte'],['🧋','Boba tea'],['🍰','Cake'],['🍕','Pizza slice'],['🍔','Burger'],['🍦','Ice cream']];const p=openPanel(`<div class="row" style="justify-content:space-between"><b>☕ Café menu</b><button class="cx">Close</button></div><div class="row">${it.map((m,i)=>`<button data-i="${i}" style="font-size:18px">${m[0]} ${m[1]}</button>`).join('')}</div><small>Free, just for fun.</small>`);$('.cx',p).onclick=closePanel;p.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const m=it[+b.dataset.i];sayLocal(m[0],true);toast(m[0]+' '+m[1]+' — enjoy!');closePanel()})};
- const applyLook=(L)=>{const n=makeAvatar(L);for(let i=myAv.children.length-1;i>=0;i--){const c=myAv.children[i];if(c!==myName&&c!==mine.b){myAv.remove(c)}}while(n.children.length){const c=n.children[0];n.remove(c);myAv.add(c)}myAv.userData=n.userData};
+ const applyLook=(L)=>{const n=makeAvatar(L,me.char);for(let i=myAv.children.length-1;i>=0;i--){const c=myAv.children[i];if(c!==myName&&c!==mine.b){myAv.remove(c)}}while(n.children.length){const c=n.children[0];n.remove(c);myAv.add(c)}myAv.userData=n.userData};
  $('.b-wd',root).style.display='none';$('.b-wd',root).onclick=()=>openShop('top');
  $('.b-em',root).onclick=()=>{if(panel){closePanel();return}const p=openPanel(`<div class="row">${EM.map((e,i)=>`<button data-e="${i}" style="font-size:24px">${e}</button>`).join('')}</div><div class="row">${PH.map((t,i)=>`<button data-s="${i}">${t}</button>`).join('')}</div><small>Quick reactions only: safe and spam-free.</small>`);
   p.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{sayLocal(EM[+b.dataset.e],true);sendE({e:+b.dataset.e});closePanel()});p.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{sayLocal(PH[+b.dataset.s],false);sendE({s:+b.dataset.s});closePanel()})};
@@ -6182,7 +6279,7 @@ try{
   const tt=q('.cxt');if(cx.task){const el=(Date.now()-cx.task.t0)/1000,pc=Math.min(100,el/cx.task.dur*100);tt.style.display='';tt.innerHTML=`<b>⏱ ${ESC(cx.task.label)}</b><div class="cxbar"><i style="width:${pc}%"></i></div><small>${Math.max(0,Math.ceil(cx.task.dur-el))}s · stay in the area</small>`}else tt.style.display='none'}
  // ---------- phone ----------
  function openPhone(){const s=st(),al=(s.notes||[]).filter(n=>n.ts>cx.seen).length;
-  const apps=[['👥','Friends',openFriends],['🧑‍💼','People',openPeople],['🏢','Company',openCompany],['🎒','Inventory',openInventory],['🚕','Driver',openDriver],['🚔','Police',openPolice],['✈️','Airport',openAirport],['🔔','Alerts',openAlerts],['🌙','Time',openTime],['🔫','Blaster',openInventory]];
+  const apps=[['👥','Friends',openFriends],['🧑‍💼','People',openPeople],['🏢','Company',openCompany],['🎒','Inventory',openInventory],['🚕','Driver',openDriver],['🚔','Police',openPolice],['✈️','Airport',openAirport],['🔔','Alerts',openAlerts],['🌙','Time',openTime],['🔫','Blaster',openInventory],['☰','Menu',()=>{closePanel();menuOpen(false)}]];
   const p=shell('📱 Amlink Phone',`<div class="cxg">${apps.map((a,i)=>`<button data-i="${i}"><span>${a[0]}</span>${a[1]}${a[1]==='Alerts'&&al?'<i>'+al+'</i>':''}</button>`).join('')}</div><small>${money(me&&me.coins)} · Lv ${(s.me||{}).level||1}</small>`);
   wire(p,'[data-i]',el=>apps[+el.dataset.i][2]())}
  function openTime(){const T=CXH.tod?CXH.tod():{mode:'auto',t:.5};const hrs=Math.floor(((T.t*24+6)%24)),mins=Math.floor(((T.t*24+6)%1)*60);const p=shell('🌙 Time of day',`<div class="cxr"><div><b>${String(hrs).padStart(2,'0')}:${String(mins).padStart(2,'0')}</b><br><small>Mode: ${T.mode==='auto'?'follows the city clock (a day lasts 8 minutes)':T.mode==='night'?'always night':'always day'}. This only changes how you see the city.</small></div></div><div class="cxb"><button data-m="auto">🕒 Auto</button><button data-m="day">☀️ Day</button><button data-m="night">🌙 Night</button></div>`);wire(p,'[data-m]',el=>{CXH.todSet(el.dataset.m);hudUpdate();openTime()})}
@@ -6263,7 +6360,8 @@ try{
  const hashOf=(s)=>{let h=7;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h};
  const LOOK={driver:[2,2,1,1,0],escort:[1,0,3,2,0],guard:[3,0,4,2,0],air_guard:[3,0,4,2,0],manager:[1,1,2,1,0],air_boss:[2,0,4,3,2]};
  const lookFor=(role,id)=>LOOK[role]||(()=>{const h=hashOf(id);return[h%6,(h>>3)%5,(h>>6)%5,(h>>9)%6,0]})();
- const makeBody=(role,id,name)=>{const g=makeAvatar(lookFor(role,id));const nm=label((EMO[role]||'🧑')+' '+name,.5);nm.position.y=2.5;g.add(nm);g.visible=false;scene.add(g);return g};
+ const ROLEOPT={guard:{top:0x111111,topK:'jacket',bot:0x1b1b1f},air_guard:{top:0x111111,topK:'jacket',bot:0x1b1b1f},escort:{top:0x111111,topK:'jacket',bot:0x1b1b1f},manager:{top:0x1f2937,topK:'jacket'},air_boss:{top:0x1f2937,topK:'jacket'},driver:{top:0x374151,topK:'jacket',cap:0x374151},chef:{top:0xffffff,topK:'jacket'}};
+ const makeBody=(role,id,name)=>{const g=makeAvatar(lookFor(role,id),undefined,ROLEOPT[role]);const nm=label((EMO[role]||'🧑')+' '+name,.5);nm.position.y=2.5;g.add(nm);g.visible=false;scene.add(g);return g};
  const postFor=(n,w)=>{const h=hashOf(n.id);if(n.ins){const r=n.role;if(r==='guard'||r==='air_guard')return{x:-6+(h%5)*3,z:-4.6};if(r==='receptionist'||r==='air_staff')return{x:-5+(h%3)*2.4,z:3};if(r==='cashier')return{x:5,z:3};if(r==='manager'||r==='air_boss')return{x:-8,z:-4};return{x:-7+(h%7)*2.3,z:-1+((h>>3)%4)}}if(n.plot==='airport')return{x:-146+(h%9)*1.6,z:-127.4-((h>>4)%2)*1.1};if(n.plot){const side=((h>>2)%7)-3;return{x:w.px+side*1.7,z:w.pz+5.6}}return{x:4,z:-31.5}};
  function syncWorld(){const list=(st().world||[]).filter(n=>!(n.kind==='drv'&&n.cmd!=='home'));const keep=new Set();
   for(const w of list){keep.add(w.id);let o=cx.npcs.get(w.id);if(!o){o={id:w.id,g:makeBody(w.role,w.id,w.name),x:0,z:0,h:0,init:false,slot:0,pt:null};cx.npcs.set(w.id,o);
@@ -6411,7 +6509,7 @@ try{
   cr.forEach(c=>{bx(2.8,3,1.3,0x4b5563,c.x,1.5,c.z-.9,g);bx(2.4,.5,.15,0x9aa4b2,c.x,2.3,c.z-.2,g);bx(.3,.3,.1,0xf5b942,c.x+.9,1.2,c.z-.2,g,0x664400);R.col.push({x0:c.x-1.4,x1:c.x+1.4,z0:c.z-1.6,z1:c.z-.2,h:3});
    R.pts.push({x:c.x,z:c.z+1.5,r:2.8,label:'📦 Cargo locker '+c.id.slice(1),fn:()=>openCargo(c.id)})});
   const s=sign('AMLINK AIRPORT · CARGO HALL','#0d2a4f','#ffffff',8,1);s.position.set(0,5.2,-13.8);g.add(s);
-  [['Marcus Vale','air_boss',-6,-2],['Dmitri Volkov','air_guard',-11,-9],['Nora Blake','air_guard',11,-9],['Ines Duarte','air_staff',-8,7.4],['Tolu Adeyemi','air_staff',8,7.4]].forEach(([n,r,x,z])=>{const b=makeAvatar(lookFor(r,n));b.position.set(x,0,z);b.rotation.y=z<0?0:Math.PI;b.add(mkLabel((EMO[r]||'🧑')+' '+n));g.add(b)})};
+  [['Marcus Vale','air_boss',-6,-2],['Dmitri Volkov','air_guard',-11,-9],['Nora Blake','air_guard',11,-9],['Ines Duarte','air_staff',-8,7.4],['Tolu Adeyemi','air_staff',8,7.4]].forEach(([n,r,x,z])=>{const b=makeAvatar(lookFor(r,n),undefined,ROLEOPT[r]);b.position.set(x,0,z);b.rotation.y=z<0?0:Math.PI;b.add(mkLabel((EMO[r]||'🧑')+' '+n));g.add(b)})};
  const prevEns=CXH.ens;CXH.ens=(n)=>{if(prevEns)prevEns(n);if(worlds[n])return;if(n==='airport')mkAirport();else if(n.indexOf('co:')===0)mkCompany(n)};
  const prevZn=CXH.zn;CXH.zn=(z)=>{if(z==='airport')return 'Airport Terminal';if(coId(z)){const pl=st().plots.find(a=>a.id===coId(z));const lp=typeof landList!=='undefined'?landList.find(x=>x.id===coId(z)):null;return (pl?pl.bizName:lp&&lp.bizName)||'Company'}return prevZn?prevZn(z):''};
  function openVault(id,kind){const mine=st().plots.find(a=>a.id===id);
@@ -6456,7 +6554,7 @@ try{
   CAMP.chest=new THREE.Group();CAMP.chest.position.set(CAMP.x,0,CAMP.z-12);g.add(CAMP.chest);bx(1.8,1,1.1,0x7a4a22,0,.5,0,CAMP.chest);bx(1.9,.3,1.2,0xd4a62a,0,1.15,0,CAMP.chest,0x553300);bx(.3,.4,.1,0xf5d56a,0,.8,.58,CAMP.chest,0x664400);Wd.col.push({x0:CAMP.x-1,x1:CAMP.x+1,z0:CAMP.z-12.7,z1:CAMP.z-11.3,h:1.4});
   const sg=sign('BLACK RIDGE RAIDERS · DANGER','#3a0d0d','#ffd0d0',7,1);sg.position.set(CAMP.x,3.4,CAMP.z+18);g.add(sg);bx(.3,3.2,.3,0x333,CAMP.x-3.4,1.6,CAMP.z+18,g);bx(.3,3.2,.3,0x333,CAMP.x+3.4,1.6,CAMP.z+18,g);
   Wd.pts.push({x:CAMP.x,z:CAMP.z-9.6,r:3.4,label:'💰 Treasure chest',fn:openChest});
-  for(let i=0;i<8;i++){const b=makeAvatar([3,3,4,2,2]);b.add(mkLabel('🏴 Raider'));b.visible=false;scene.add(b);CAMP.bodies.push(b)}
+  for(let i=0;i<8;i++){const b=makeAvatar([3,3,4,2,2],1,{top:0x2b2b2b,topK:'hoodie',bot:0x111111,mask:1});b.add(mkLabel('🏴 Raider'));b.visible=false;scene.add(b);CAMP.bodies.push(b)}
   if(typeof POIS!=='undefined')POIS.push(['⚠','Raider Hideout',CAMP.x,CAMP.z])};
  async function openChest(){if(!CAMP.cleared){toast('The raiders are still guarding it');return}try{const r=await xapi('chest',{});r.world=cx.st&&cx.st.world;setState(r);toast(r.msg||'Looted!')}catch(e){toast(e.message)}}
  let cT=0;const campStep=(dt)=>{if(!CAMP.built||zone!=='out')return;const d=Math.hypot(pos.x-CAMP.x,pos.z-CAMP.z);const near=d<150;CAMP.bodies.forEach(b=>{if(!near)b.visible=false});if(!near)return;
@@ -6492,7 +6590,7 @@ try{
   for(const a of AMB){const s=a.fn(T);a.x=s[0];a.z=s[1];const d=Math.hypot(a.x-pos.x,a.z-pos.z);
    if(d>170){if(a.g){scene.remove(a.g);a.g=null;const i=worlds.out.pts.indexOf(a.pt);if(i>=0)worlds.out.pts.splice(i,1);a.pt=null}continue}
    if(d>120){if(a.g)a.g.visible=false;continue}
-   if(!a.g){const lab=(a.kind==='cop'?'👮 Officer ':a.kind==='shop'?'🛍 ':'🙂 ')+a.name;a.g=makeAvatar(AMBLOOK(a));const nm=label(lab,.5);nm.position.y=2.5;a.g.add(nm);scene.add(a.g);
+   if(!a.g){const lab=(a.kind==='cop'?'👮 Officer ':a.kind==='shop'?'🛍 ':'🙂 ')+a.name;a.g=makeAvatar(AMBLOOK(a),undefined,a.kind==='cop'?{top:0x1e3a8a,topK:'jacket',bot:0x111827,cap:0x1e3a8a}:undefined);const nm=label(lab,.5);nm.position.y=2.5;a.g.add(nm);scene.add(a.g);
     a.pt={x:a.x,z:a.z,r:2.4,label:'💬 '+a.name,fn:()=>toast((a.kind==='cop'?'👮 ':'💬 ')+a.name+': "'+a.line+'"')};worlds.out.pts.push(a.pt)}
    a.g.visible=true;a.g.position.set(a.x,0,a.z);let dh=s[2]-a.g.rotation.y;while(dh>Math.PI)dh-=6.2832;while(dh<-Math.PI)dh+=6.2832;a.g.rotation.y+=dh*Math.min(1,dt*8);animAvatar(a.g,s[3]?1:0,clock,0);a.pt.x=a.x;a.pt.z=a.z;
    if(a.kind==='cop'&&wanted()>0&&d<3.4)near=true}
@@ -6506,9 +6604,73 @@ try{
  { const Wd=worlds.out;Wd.pts.push({x:-138,z:-129.6,r:3.4,label:'✈ Enter Airport Terminal',fn:()=>go('airport')}) }
  // arm your bodyguards, heal with a medkit
  CXH.armBtn=(n)=>n.kind==='comp'||n.kind==='guard'||n.role==='air_guard';
+  // ===== Main menu: Play, Characters (some for sale), Multiplayer, Wardrobe, Settings, How to play, What's new, Stats =====
+ const MENU={open:false,screen:'main',sel:0,pv:null,face:true,rot:0,drag:null,t:0,first:true};
+ const mcss=document.createElement('style');mcss.textContent=`
+#cxmenu{position:absolute;inset:0;z-index:15;display:none;flex-direction:column;justify-content:space-between;color:#fff;font-family:system-ui,sans-serif;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px calc(env(safe-area-inset-bottom,0px) + 10px);background:linear-gradient(180deg,rgba(0,0,0,.62) 0,rgba(0,0,0,0) 22%,rgba(0,0,0,0) 48%,rgba(0,0,0,.72) 100%);touch-action:none;animation:cxIn .3s ease-out}
+#cxmenu .mt{display:flex;justify-content:space-between;align-items:center;pointer-events:none}
+#cxmenu .logo{font:800 22px/1 system-ui;letter-spacing:.14em}#cxmenu .logo small{display:block;font:500 11px system-ui;letter-spacing:.3em;opacity:.7;margin-top:4px}
+#cxmenu .mc{background:rgba(10,10,12,.6);border:1px solid rgba(255,255,255,.25);border-radius:14px;padding:7px 11px;font-size:13px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+#cxmenu .mb{background:rgba(10,10,12,.66);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.22);border-radius:20px;padding:14px;max-height:52vh;overflow:auto;touch-action:pan-y}
+#cxmenu button{font:600 14px system-ui;color:#fff;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.28);border-radius:14px;padding:11px 12px;min-height:44px}
+#cxmenu button:active{transform:scale(.97);background:rgba(255,255,255,.2)}#cxmenu button[disabled]{opacity:.4}
+#cxmenu button.pri,#cxmenu button.mplay{background:#fff;color:#000;border-color:#fff}
+#cxmenu .mplay{width:100%;font-size:19px;letter-spacing:.2em;padding:15px;margin-bottom:10px}
+#cxmenu .mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}#cxmenu .mgrid button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 2px;font-size:11px}#cxmenu .mgrid button span{font-size:22px}
+#cxmenu .mh{display:flex;align-items:center;gap:10px;margin-bottom:10px}#cxmenu .mh b{flex:1;font-size:16px}
+#cxmenu .mchips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:8px}#cxmenu .mchip{flex:0 0 auto;min-width:78px;display:flex;flex-direction:column;align-items:center;gap:2px}#cxmenu .mchip span{font-size:22px}#cxmenu .mchip small{font-size:10px;opacity:.85}#cxmenu .mchip.on{background:#fff;color:#000}
+#cxmenu .mrow{display:flex;gap:8px;margin:8px 0}#cxmenu .mrow button{flex:1}
+#cxmenu .opt{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.1)}#cxmenu .opt>span{font-size:14px}#cxmenu .opt div{display:flex;gap:6px}#cxmenu .opt button{padding:8px 10px;min-height:38px;font-size:13px}#cxmenu .opt button.on{background:#fff;color:#000}
+#cxmenu ul{margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.55}#cxmenu input{width:100%;box-sizing:border-box;background:#0008;color:#fff;border:1px solid #fff4;border-radius:12px;padding:11px;font-size:15px}
+#cxmenu .tag{display:inline-block;padding:2px 8px;border-radius:9px;background:rgba(255,255,255,.16);font-size:11px;margin-left:6px}
+#amc .pnl{z-index:20}`;document.head.appendChild(mcss);
+ const mroot=document.createElement('div');mroot.id='cxmenu';root.appendChild(mroot);
+ ['touchstart','touchmove','pointerdown','mousedown','wheel'].forEach(ev=>mroot.addEventListener(ev,e=>e.stopPropagation(),{passive:true}));
+ const owned=(i)=>CHARS[i].price===0||(me&&(me.owned||[]).includes('char:'+i));
+ const pvSet=(i)=>{if(MENU.pv)scene.remove(MENU.pv);const own=owned(i);const g=makeAvatar(own?me.look:[1,1,0,0,0],i);g.scale.setScalar(BIGS);g.position.set(pos.x,0,pos.z);scene.add(g);MENU.pv=g;MENU.sel=i};
+ const mtop=()=>`<div class="mt"><div class="logo">AMLINK CITY<small>OPEN WORLD</small></div><div class="mc">🪙 ${fmt((me&&me.coins)||0)} · Lv ${(st().me||{}).level||1}</div></div>`;
+ const optRow=(label,key,vals,cur)=>`<div class="opt"><span>${label}</span><div>${vals.map(([v,t])=>`<button data-o="${key}" data-v="${v}" class="${String(cur)===String(v)?'on':''}">${t}</button>`).join('')}</div></div>`;
+ const NEWS=['🏘 Amlink Village: 16 homes with stairs, five named streets and a village green','🌙 Day and night with stars, a moon and glowing street lamps','🏢 Enter any company or the airport. Vaults, guards and alarms inside','🔫 Toy blaster (harmless pulses). Arm your bodyguards','🏴 Black Ridge Raiders hide in the mountains. Beat them for treasure','👮 Cops patrol the city. Stay on the right side of the law','👤 Five new characters with real faces, two of them for sale'];
+ const bind=(sel,fn)=>mroot.querySelectorAll(sel).forEach(el=>el.onclick=()=>fn(el));
+ function mrender(){const s=MENU.screen,c=CHARS[MENU.sel];let h='';
+  if(s==='main'){h=`<button class="mplay" data-a="play">${MENU.first?'▶ PLAY':'▶ RESUME'}</button><div class="mgrid">${[['chars','👤','Characters'],['multi','👥','Multiplayer'],['ward','👕','Wardrobe'],['set','⚙️','Settings'],['how','📖','How to play'],['news','📰',"What's new"],['stats','📊','My stats'],['exit','🚪','Exit']].map(a=>`<button data-s="${a[0]}"><span>${a[1]}</span>${a[2]}</button>`).join('')}</div>`}
+  else if(s==='chars'){const cur=me&&me.char||0,own=owned(MENU.sel);h=`<div class="mh"><button data-s="main">←</button><b>Choose your character</b></div>
+   <div class="mchips">${CHARS.map((x,i)=>`<button class="mchip ${i===MENU.sel?'on':''}" data-i="${i}"><span>${x.sex==='f'?'👩':'👨'}</span>${x.n}<small>${i===cur?'✓ In use':owned(i)?'Owned':'🔒 🪙'+x.price}</small></button>`).join('')}</div>
+   <div><b>${c.n}</b>${c.price?`<span class="tag">${own?'Owned':'For sale · 🪙 '+c.price}</span>`:'<span class="tag">Free</span>'}<br><small>${ESC(c.bio)}</small></div>
+   <div class="mrow"><button data-d="-1">◀</button><button data-view="1">${MENU.face?'🧍 Full body':'🙂 Face view'}</button><button data-d="1">▶</button></div>
+   ${own?`<button class="pri" style="width:100%" data-use="1" ${MENU.sel===cur?'disabled':''}>${MENU.sel===cur?'✓ Using '+c.n:'Use '+c.n}</button>`:`<button class="pri" style="width:100%" data-buy="1">Buy ${c.n} for 🪙 ${c.price}</button>`}
+   <small style="display:block;margin-top:8px;opacity:.75">Drag to turn your character. Characters you buy are yours in every lobby.</small>`}
+  else if(s==='multi'){h=`<div class="mh"><button data-s="main">←</button><b>Multiplayer</b></div><div class="opt"><span>You're in</span><b>${code?'Room '+ESC(code):'Public lobby'} · ${roomN||1}/15</b></div>
+   <div class="mrow"><button class="pri" data-m="quick">⚡ Quick match</button><button data-m="create">➕ Private room</button></div>
+   <div class="mrow"><input id="cxjc" placeholder="Room code" maxlength="8" style="flex:2"><button data-m="join">Join</button></div>
+   <div class="mrow"><button data-m="friends">👥 Friends & invites</button></div><small style="opacity:.75">Up to 15 real players per lobby. NPCs don't count. Share a room code or invite a friend to play together.</small>`}
+  else if(s==='set'){const T=CXH.tod?CXH.tod():{mode:'auto'};h=`<div class="mh"><button data-s="main">←</button><b>Settings</b></div>
+   ${optRow('Graphics','q',[['low','Low'],['med','Medium'],['high','High']],Q)}${optRow('Camera distance','cam',[[5.5,'Near'],[7.5,'Normal'],[10.5,'Far']],camD)}${optRow('Player names','names',[[1,'On'],[0,'Off']],showNames?1:0)}${optRow('Camera follows turning','follow',[[1,'On'],[0,'Off']],followCam?1:0)}${optRow('Time of day','tod',[['auto','Auto'],['day','Day'],['night','Night']],T.mode)}
+   <div class="mrow"><button data-m="more">More settings…</button></div>`}
+  else if(s==='how'){h=`<div class="mh"><button data-s="main">←</button><b>How to play</b></div><ul><li><b>Move</b>: joystick. <b>Look</b>: drag the screen. <b>Jump / crouch</b>: the round buttons.</li><li><b>Interact</b>: walk up to doors, NPCs and glowing spots; the big button appears.</li><li><b>📱 Phone</b>: friends, your people, company, driver, police and the airport.</li><li><b>Earn</b>: buy a plot, build a company, hire staff, collect income. Work baggage shifts at the airport.</li><li><b>Crime is optional</b>: break-ins happen inside buildings, guards fight back and police chase you.</li><li><b>Blaster</b>: pick one up on the plaza, equip it from 🎒 and tap 🔫. It only affects raiders.</li><li><b>Friends</b>: 👥 to join a friend, invite someone or use a room code.</li></ul>`}
+  else if(s==='news'){h=`<div class="mh"><button data-s="main">←</button><b>What's new</b></div><ul>${NEWS.map(n=>`<li>${n}</li>`).join('')}</ul>`}
+  else if(s==='stats'){const S=st(),owns=CHARS.filter((x,i)=>owned(i)).length;h=`<div class="mh"><button data-s="main">←</button><b>My stats</b></div>
+   ${[['Name',(S.me||{}).name||'Player'],['Level',(S.me||{}).level||1],['Ran Coins',fmt((me&&me.coins)||0)],['Character',CHARS[(me&&me.char)||0].n],['Characters owned',owns+'/5'],['Businesses',(S.plots||[]).length],['People employed',(S.npcs||[]).length],['Status',wanted()>0?'🚨 Wanted '+'★'.repeat(wanted()):'✅ Clear']].map(r=>`<div class="opt"><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}`}
+  mroot.innerHTML=mtop()+`<div></div><div class="mb">${h}</div>`;
+  bind('[data-a="play"]',()=>menuClose());bind('[data-s]',el=>{const t=el.dataset.s;if(t==='ward'){$('.b-wd',root).click()}else if(t==='exit'){close()}else{MENU.screen=t;if(t==='chars'){MENU.sel=(me&&me.char)||0;pvSet(MENU.sel)}mrender()}});
+  bind('[data-i]',el=>{pvSet(+el.dataset.i);mrender()});bind('[data-d]',el=>{pvSet((MENU.sel+ +el.dataset.d+CHARS.length)%CHARS.length);mrender()});bind('[data-view]',()=>{MENU.face=!MENU.face;mrender()});
+  bind('[data-use]',async()=>{try{await xapi('char',{id:MENU.sel});me.char=MENU.sel;applyLook(me.look);toast('✓ You are now '+CHARS[MENU.sel].n);mrender()}catch(e){toast(e.message)}});
+  bind('[data-buy]',async()=>{const x=CHARS[MENU.sel];if(!await confirmBox(`Buy <b>${x.n}</b> for <b>🪙 ${x.price}</b>?`,'Buy'))return;try{const r=await api('buy',{item:'char:'+MENU.sel});me=r;await xapi('char',{id:MENU.sel});me.char=MENU.sel;applyLook(me.look);updBal();toast('🎉 '+x.n+' is yours!');pvSet(MENU.sel);load();mrender()}catch(e){toast(e.message)}});
+  bind('[data-m]',async el=>{const m=el.dataset.m;if(m==='quick')await rejoin('');else if(m==='create'){const c=newCode();await rejoin(c);try{navigator.clipboard&&navigator.clipboard.writeText(c)}catch(e){}toast('Room '+c+' created. Code copied')}else if(m==='join'){const c=($('#cxjc',mroot).value||'').trim();if(c.length<3){toast('A room code is 3 to 8 letters or numbers');return}await rejoin(c)}else if(m==='friends')openFriends();else if(m==='more')$('.b-st',root).click();if(m==='quick'||m==='create'||m==='join')mrender()});
+  bind('[data-o]',el=>{const k=el.dataset.o,v=el.dataset.v;if(k==='q'){Q=v;put('amc_q',Q);applyQ()}else if(k==='cam'){camD=+v;put('amc_camd',camD)}else if(k==='names'){showNames=v==='1';put('amc_names',showNames)}else if(k==='follow'){followCam=v==='1';put('amc_follow',followCam)}else if(k==='tod'){CXH.todSet(v)}mrender()})}
+ function menuOpen(first){MENU.open=true;MENU.first=!!first;MENU.screen='main';MENU.rot=0;mroot.style.display='flex';myAv.visible=false;pvSet((me&&me.char)||0);mrender()}
+ function menuClose(){MENU.open=false;mroot.style.display='none';if(MENU.pv){scene.remove(MENU.pv);MENU.pv=null}myAv.visible=!cx.riding;MENU.first=false;closePanel()}
+ // turn the preview by dragging
+ mroot.addEventListener('pointerdown',e=>{if(e.target.closest('.mb'))return;MENU.drag=e.clientX});window.addEventListener('pointermove',e=>{if(MENU.drag!==null&&MENU.open){MENU.rot+=(e.clientX-MENU.drag)*.012;MENU.drag=e.clientX}});window.addEventListener('pointerup',()=>{MENU.drag=null});
+ const menuFrame=CXH.frame;CXH.frame=(dt)=>{menuFrame(dt);if(!MENU.open||!MENU.pv)return;MENU.t+=dt;const fv=MENU.screen==='chars'&&MENU.face;
+  if(MENU.drag===null)MENU.rot+=fv?0:dt*.5;MENU.pv.rotation.y=fv?Math.sin(MENU.t*.6)*.35+MENU.rot:MENU.rot;MENU.pv.position.set(pos.x,0,pos.z);
+  const d=fv?2.7:7.4,h=fv?2.2:1.9,ly=fv?1.72:.95;camera.position.set(pos.x,h,pos.z+d);camera.lookAt(pos.x,ly,pos.z);myAv.visible=false};
+ CXH.menu={open:menuOpen,close:menuClose};
+ { const camS=+store('amc_camd',0);if(camS)camD=camS }
+ $('.cxc',hud).addEventListener('click',()=>{if(!MENU.open)menuOpen(false)});
  window.__cxDebug=cx}
  applyQ();enterWorld('out');
- prog(100,'Welcome!');await tick();ui.ld.style.display='none';last=performance.now();raf=requestAnimationFrame(frame);
+ prog(100,'Welcome!');await tick();ui.ld.style.display='none';last=performance.now();raf=requestAnimationFrame(frame);if(CXH.menu)CXH.menu.open(true);
  toast('Walk with the joystick · swim in the sea · 🚗 drive · 💳 tap 🪙 for your account');
 }catch(e){if(!dead)fatal('Could not start Amlink City: '+(e.message||e))}
 };
