@@ -14010,6 +14010,7 @@ type CxX2 struct {
 	Air   CxAir                     `json:"air"`
 	Notes map[string][]CxNote       `json:"notes"`
 	Cool  map[string]int64          `json:"cool"`
+	Isl   map[string]*IslState     `json:"isl"`
 }
 
 func cx2() *CxX2 {
@@ -14035,6 +14036,9 @@ func cx2() *CxX2 {
 	}
 	if c.Cool == nil {
 		c.Cool = map[string]int64{}
+	}
+	if c.Isl == nil {
+		c.Isl = map[string]*IslState{}
 	}
 	if c.Air.Crates == nil {
 		c.Air.Crates = map[string]*CxCrate{}
@@ -16272,6 +16276,9 @@ type cxBase struct {
 var cxBases = []cxBase{
 	{"mt", "lodge", -190, -468, 9, [2]float64{-190, -481.5}},
 	{"isl", "fort", -60, 266, 10, [2]float64{-60, 253}},
+	{"i6", "z6", -420, 360, 9, [2]float64{-420, 360}},
+	{"i7", "z7", 210, 430, 9, [2]float64{210, 430}},
+	{"i8", "z8", 470, 100, 9, [2]float64{470, 100}},
 }
 
 func cxBaseOf(id string) *cxBase {
@@ -16320,7 +16327,12 @@ func cxCampOf(room, base string) *cxCamp {
 		}
 		cxCamps[key] = c
 	}
-	if cxAlive(c) == 0 && c.Clear > 0 && time.Now().UnixMilli()-c.Clear > 240000 {
+	if cx2().Isl[base] != nil && cxAlive(c) > 0 { // an owned island is bandit-free in every room
+		for i := range c.HP {
+			c.HP[i] = 0
+		}
+	}
+	if cxAlive(c) == 0 && c.Clear > 0 && time.Now().UnixMilli()-c.Clear > 240000 && cx2().Isl[base] == nil {
 		for i := range c.HP {
 			c.HP[i] = 100
 		}
@@ -16941,4 +16953,697 @@ func cxCharH(w http.ResponseWriter, r *http.Request) {
 }
 func init() {
 	http.HandleFunc("/api/city/x/char", cxCharH)
+}
+
+// ================= Islands: sale, claims, presidents, building, army, war =================
+// Eight islands: 5 for sale, 3 held by bandits (clear the camp, then claim). The owner is the President.
+// A President who is knocked out by another player loses the presidency to that player.
+type IslDef struct {
+	ID, Name, Kind, Ore string
+	X, Z, R             float64
+	Price               int
+}
+
+var islDefs = []IslDef{
+	{"i1", "Palm Cay", "sale", "gold", -300, 200, 40, 20000},
+	{"i2", "Coral Reef", "sale", "pearls", -190, 330, 44, 25000},
+	{"i3", "Sunset Key", "sale", "", 40, 380, 42, 15000},
+	{"i4", "Emerald Isle", "sale", "emerald", 240, 40, 42, 35000},
+	{"i5", "Pearl Bay", "sale", "oil", 400, -120, 46, 45000},
+	{"i6", "Skull Rock", "bandit", "iron", -420, 360, 46, 0},
+	{"i7", "Iron Fang", "bandit", "diamond", 210, 430, 48, 0},
+	{"i8", "Dead Man's Reef", "bandit", "oil", 470, 100, 50, 0},
+}
+
+type IslB struct {
+	ID string  `json:"id"`
+	K  string  `json:"k"`
+	X  float64 `json:"x"`
+	Z  float64 `json:"z"`
+	HP int     `json:"hp"`
+}
+type IslState struct {
+	Pres  string  `json:"pres"`
+	Since int64   `json:"since"`
+	B     []*IslB `json:"b"`
+	Sold  int     `json:"sold"`
+	Tank  int     `json:"tank"`
+	Jet   int     `json:"jet"`
+	OreAt int64   `json:"oreAt"`
+	WarAt int64   `json:"warAt"`
+	NextB int     `json:"nextB"`
+}
+type islKind struct {
+	Name     string
+	Cost, HP int
+	Max      int
+}
+
+var islKinds = map[string]islKind{
+	"wall":  {"Wall", 120, 150, 40},
+	"house": {"House", 900, 320, 6},
+	"tower": {"Guard tower", 700, 260, 6},
+	"base":  {"Military base", 3000, 700, 1},
+	"mine":  {"Mine", 2500, 320, 1},
+}
+var islOreRate = map[string]int{"gold": 500, "diamond": 800, "emerald": 600, "pearls": 450, "oil": 400, "iron": 250}
+var islHitAt = map[string]int64{}
+
+func islDefOf(id string) *IslDef {
+	for i := range islDefs {
+		if islDefs[i].ID == id {
+			return &islDefs[i]
+		}
+	}
+	return nil
+}
+func islCount(st *IslState, k string) int {
+	n := 0
+	for _, b := range st.B {
+		if b.K == k {
+			n++
+		}
+	}
+	return n
+}
+func islBaseOf(st *IslState) *IslB {
+	for _, b := range st.B {
+		if b.K == "base" && b.HP > 0 {
+			return b
+		}
+	}
+	return nil
+}
+func islPeer(me, other string) (float64, float64, string, int, bool) {
+	acMu.Lock()
+	defer acMu.Unlock()
+	rm := acRooms[acWhere[me]]
+	if rm == nil {
+		return 0, 0, "", 0, false
+	}
+	p := rm.P[other]
+	if p == nil {
+		return 0, 0, "", 0, false
+	}
+	return p.X, p.Z, p.Zone, p.Dmg, true
+}
+func islOreReady(d *IslDef, st *IslState) int {
+	if d.Ore == "" || st.OreAt == 0 {
+		return 0
+	}
+	has := false
+	for _, b := range st.B {
+		if b.K == "mine" && b.HP > 0 {
+			has = true
+		}
+	}
+	if !has {
+		return 0
+	}
+	el := now() - st.OreAt
+	if el > 12*3600 {
+		el = 12 * 3600
+	}
+	if el < 0 {
+		el = 0
+	}
+	return int(el) * islOreRate[d.Ore] / 3600
+}
+func islPower(st *IslState) float64 {
+	p := float64(st.Sold) + float64(st.Tank)*8
+	for _, b := range st.B {
+		if b.HP <= 0 {
+			continue
+		}
+		switch b.K {
+		case "tower":
+			p += 6
+		case "wall":
+			p += 0.3
+		case "base":
+			p += 5
+		}
+	}
+	return p
+}
+func islView(d *IslDef, me string) map[string]any {
+	st := cx2().Isl[d.ID]
+	v := map[string]any{"id": d.ID, "name": d.Name, "kind": d.Kind, "ore": d.Ore, "x": d.X, "z": d.Z, "r": d.R, "price": d.Price}
+	if st == nil {
+		v["owned"] = false
+		if d.Kind == "bandit" {
+			c := cxCampOf(cxRoomOf(me), d.ID)
+			v["cleared"] = cxAlive(c) == 0
+		}
+		return v
+	}
+	bl := []map[string]any{}
+	for _, b := range st.B {
+		bl = append(bl, map[string]any{"id": b.ID, "k": b.K, "x": b.X, "z": b.Z, "hp": b.HP})
+	}
+	v["owned"] = true
+	v["pres"] = st.Pres
+	v["presName"] = cxName(st.Pres)
+	v["mine"] = st.Pres == me
+	v["b"] = bl
+	v["sold"] = st.Sold
+	v["tank"] = st.Tank
+	v["jet"] = st.Jet
+	v["warIn"] = cxMax(0, int(st.WarAt-now()))
+	v["oreReady"] = islOreReady(d, st)
+	return v
+}
+func islOnKill(killer, victim string) {
+	if killer == "" || killer == victim {
+		return
+	}
+	for id, st := range cx2().Isl {
+		if st.Pres != victim {
+			continue
+		}
+		st.Pres = killer
+		st.Since = now()
+		nm := id
+		if d := islDefOf(id); d != nil {
+			nm = d.Name
+		}
+		cxNote(killer, "alert", "👑 You overthrew "+cxName(victim)+" and are now President of "+nm+"!")
+		cxNote(victim, "alert", "👑 "+cxName(killer)+" overthrew you. You are no longer President of "+nm+".")
+	}
+}
+func islStateH(w http.ResponseWriter, r *http.Request) {
+	who := cxBegin(w, r, false, nil)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	out := []map[string]any{}
+	for i := range islDefs {
+		out = append(out, islView(&islDefs[i], who.ID))
+	}
+	js(w, map[string]any{"isl": out, "t": now()})
+}
+func islBuyH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID string `json:"id"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	d := islDefOf(b.ID)
+	if d == nil || d.Kind != "sale" {
+		fail(w, 400, "That island isn't for sale")
+		return
+	}
+	if cx2().Isl[d.ID] != nil {
+		fail(w, 409, "Someone already owns this island")
+		return
+	}
+	u := S.Users[who.ID]
+	if !spendCoins(u, gpf(who.ID), d.Price) {
+		fail(w, 402, "Not enough Ran Coins")
+		return
+	}
+	ledger(who.ID, spentAmt(u, d.Price), "city", "Island "+d.Name)
+	acLogTx(who.ID, "island:"+d.ID, d.Price)
+	cx2().Isl[d.ID] = &IslState{Pres: who.ID, Since: now()}
+	save()
+	js(w, map[string]any{"ok": true, "msg": "👑 You are now President of " + d.Name + "!"})
+}
+func islClaimH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID string `json:"id"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	d := islDefOf(b.ID)
+	if d == nil || d.Kind != "bandit" {
+		fail(w, 400, "That island can't be claimed")
+		return
+	}
+	if cx2().Isl[d.ID] != nil {
+		fail(w, 409, "Someone already holds this island")
+		return
+	}
+	zone, px, pz, ok := cxWhere(who.ID)
+	if !ok || zone != "out" || cxDist(px, pz, d.X, d.Z) > d.R+40 {
+		fail(w, 400, "Stand on the island to claim it")
+		return
+	}
+	c := cxCampOf(cxRoomOf(who.ID), d.ID)
+	if cxAlive(c) > 0 {
+		fail(w, 409, "Clear every bandit first")
+		return
+	}
+	cx2().Isl[d.ID] = &IslState{Pres: who.ID, Since: now()}
+	save()
+	js(w, map[string]any{"ok": true, "msg": "👑 You took " + d.Name + " and are its President!"})
+}
+func islBuildH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID string  `json:"id"`
+		K  string  `json:"k"`
+		X  float64 `json:"x"`
+		Z  float64 `json:"z"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	d := islDefOf(b.ID)
+	st := cx2().Isl[b.ID]
+	if d == nil || st == nil || st.Pres != who.ID {
+		fail(w, 403, "Only the President can build here")
+		return
+	}
+	kd, ok := islKinds[b.K]
+	if !ok {
+		fail(w, 400, "Unknown building")
+		return
+	}
+	if b.K == "mine" && d.Ore == "" {
+		fail(w, 400, "This island has no minerals")
+		return
+	}
+	if islCount(st, b.K) >= kd.Max {
+		fail(w, 409, "You already have the maximum of those")
+		return
+	}
+	if cxDist(b.X, b.Z, d.X, d.Z) > d.R-4 {
+		fail(w, 400, "Build on solid ground")
+		return
+	}
+	for _, o := range st.B {
+		if cxDist(o.X, o.Z, b.X, b.Z) < 2.2 {
+			fail(w, 409, "Too close to another building")
+			return
+		}
+	}
+	u := S.Users[who.ID]
+	if !spendCoins(u, gpf(who.ID), kd.Cost) {
+		fail(w, 402, "Not enough Ran Coins")
+		return
+	}
+	ledger(who.ID, spentAmt(u, kd.Cost), "city", "Island build "+kd.Name)
+	acLogTx(who.ID, "islbuild:"+b.K, kd.Cost)
+	st.NextB++
+	st.B = append(st.B, &IslB{ID: "b" + strconv.Itoa(st.NextB), K: b.K, X: b.X, Z: b.Z, HP: kd.HP})
+	if b.K == "mine" && st.OreAt == 0 {
+		st.OreAt = now()
+	}
+	save()
+	js(w, map[string]any{"ok": true, "msg": kd.Name + " built"})
+}
+func islTrainH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID string `json:"id"`
+		K  string `json:"k"`
+		N  int    `json:"n"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	st := cx2().Isl[b.ID]
+	if st == nil || st.Pres != who.ID {
+		fail(w, 403, "Only the President can command the army")
+		return
+	}
+	if islBaseOf(st) == nil {
+		fail(w, 409, "Build a military base first")
+		return
+	}
+	n := b.N
+	if n < 1 {
+		n = 1
+	}
+	if n > 20 {
+		n = 20
+	}
+	cost, capN := 0, 0
+	have := 0
+	switch b.K {
+	case "soldier":
+		cost, capN, have = 150, 80, st.Sold
+	case "tank":
+		cost, capN, have = 1500, 6, st.Tank
+		if n > 3 {
+			n = 3
+		}
+	case "jet":
+		cost, capN, have = 6000, 3, st.Jet
+		if n > 1 {
+			n = 1
+		}
+	default:
+		fail(w, 400, "Unknown unit")
+		return
+	}
+	if have+n > capN {
+		fail(w, 409, "Your base can't hold more of those")
+		return
+	}
+	u := S.Users[who.ID]
+	if !spendCoins(u, gpf(who.ID), cost*n) {
+		fail(w, 402, "Not enough Ran Coins")
+		return
+	}
+	ledger(who.ID, spentAmt(u, cost*n), "city", "Island army "+b.K)
+	acLogTx(who.ID, "islarmy:"+b.K, cost*n)
+	switch b.K {
+	case "soldier":
+		st.Sold += n
+	case "tank":
+		st.Tank += n
+	case "jet":
+		st.Jet += n
+	}
+	save()
+	js(w, map[string]any{"ok": true, "msg": "Trained " + strconv.Itoa(n) + " " + b.K})
+}
+func islCollectH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID string `json:"id"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	d := islDefOf(b.ID)
+	st := cx2().Isl[b.ID]
+	if d == nil || st == nil || st.Pres != who.ID {
+		fail(w, 403, "Only the President can collect")
+		return
+	}
+	amt := islOreReady(d, st)
+	if amt < 1 {
+		fail(w, 409, "Nothing to collect yet")
+		return
+	}
+	st.OreAt = now()
+	cxPay(who.ID, amt)
+	save()
+	js(w, map[string]any{"ok": true, "msg": "⛏ Collected 🪙 " + strconv.Itoa(amt) + " from the mine"})
+}
+func islWarH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+		N    int    `json:"n"`
+		Via  string `json:"via"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	fs, ts := cx2().Isl[b.From], cx2().Isl[b.To]
+	fd, td := islDefOf(b.From), islDefOf(b.To)
+	if fs == nil || fd == nil || fs.Pres != who.ID {
+		fail(w, 403, "Only a President can declare war")
+		return
+	}
+	if ts == nil || td == nil || b.From == b.To {
+		fail(w, 400, "That island has no president to fight")
+		return
+	}
+	if ts.Pres == who.ID {
+		fail(w, 400, "You already rule that island")
+		return
+	}
+	if now() < fs.WarAt {
+		fail(w, 429, "Your army is regrouping for "+strconv.Itoa(int(fs.WarAt-now()))+"s")
+		return
+	}
+	if islBaseOf(fs) == nil {
+		fail(w, 409, "Build a military base first")
+		return
+	}
+	n := b.N
+	if n > fs.Sold {
+		n = fs.Sold
+	}
+	tanks := fs.Tank
+	jet := b.Via == "jet"
+	if jet {
+		if n > 20 {
+			n = 20
+		}
+		tanks = 0
+		zone, px, pz, ok := cxWhere(who.ID)
+		if fs.Jet < 1 || !ok || zone != "out" || cxDist(px, pz, td.X, td.Z) > td.R+260 {
+			fail(w, 400, "Fly your fighter jet close to the target island first")
+			return
+		}
+	}
+	if n < 1 && tanks < 1 {
+		fail(w, 400, "Train soldiers first")
+		return
+	}
+	att := float64(n) + float64(tanks)*8
+	if jet {
+		att *= 1.25
+	}
+	def := islPower(ts)
+	r1 := 0.85 + float64(time.Now().UnixNano()%1000)/1000*0.3
+	r2 := 0.85 + float64((time.Now().UnixNano()/7)%1000)/1000*0.3
+	att *= r1
+	def *= r2
+	win := att > def
+	frac := 0.5
+	if att+def > 0 {
+		frac = def / (att + def)
+	}
+	lossS := int(math.Ceil(float64(n) * frac * 0.9))
+	lossT := int(math.Ceil(float64(tanks) * frac))
+	if !win {
+		lossS = n - n/10
+		lossT = tanks
+	}
+	if lossS > n {
+		lossS = n
+	}
+	if lossT > tanks {
+		lossT = tanks
+	}
+	fs.Sold = cxMax(0, fs.Sold-lossS)
+	fs.Tank = cxMax(0, fs.Tank-lossT)
+	dfrac := 1 - frac
+	ts.Sold = cxMax(0, ts.Sold-int(float64(ts.Sold)*dfrac*0.8))
+	ts.Tank = cxMax(0, ts.Tank-int(float64(ts.Tank)*dfrac*0.6))
+	dmgB := int(dfrac * 260)
+	var keep []*IslB
+	for _, bl := range ts.B {
+		bl.HP -= dmgB
+		if bl.HP > 0 {
+			keep = append(keep, bl)
+		}
+	}
+	ts.B = keep
+	fs.WarAt = now() + 600
+	old := ts.Pres
+	msg := ""
+	if win {
+		ts.Pres = who.ID
+		ts.Since = now()
+		msg = "🏆 Victory! You captured " + td.Name + " and are its President."
+		cxNote(old, "alert", "⚔ "+cxName(who.ID)+" invaded "+td.Name+" and took the presidency.")
+	} else {
+		msg = "💀 Your assault on " + td.Name + " failed. Most of your troops were lost."
+		cxNote(old, "alert", "🛡 "+td.Name+" repelled an attack from "+cxName(who.ID)+".")
+	}
+	save()
+	js(w, map[string]any{"ok": true, "win": win, "lossS": lossS, "lossT": lossT, "att": int(att), "def": int(def), "msg": msg})
+}
+func islWeapDmg(w string, gun int) (int, float64, int64, bool) {
+	switch w {
+	case "heli":
+		return 110, 220, 900, true
+	case "tank":
+		return 160, 150, 900, true
+	case "c4":
+		return 450, 16, 2500, true
+	}
+	switch gun {
+	case 1:
+		return 6, 55, 300, true
+	case 2:
+		return 5, 80, 100, true
+	case 3:
+		return 28, 160, 1200, true
+	}
+	return 0, 0, 0, false
+}
+func islHitH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID  string `json:"id"`
+		BID string `json:"bid"`
+		W   string `json:"w"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	st := cx2().Isl[b.ID]
+	if st == nil {
+		js(w, map[string]any{"ok": false})
+		return
+	}
+	if st.Pres == who.ID {
+		fail(w, 400, "That's your own building")
+		return
+	}
+	zone, px, pz, ok := cxWhere(who.ID)
+	if !ok || zone != "out" {
+		js(w, map[string]any{"ok": false})
+		return
+	}
+	dmg, rng, rate, okw := islWeapDmg(b.W, cxEqOf(who.ID))
+	if !okw {
+		fail(w, 400, "Equip a weapon first")
+		return
+	}
+	ms := time.Now().UnixMilli()
+	if ms-islHitAt[who.ID] < rate-25 {
+		js(w, map[string]any{"ok": false})
+		return
+	}
+	var tg *IslB
+	for _, o := range st.B {
+		if o.ID == b.BID {
+			tg = o
+		}
+	}
+	if tg == nil || cxDist(px, pz, tg.X, tg.Z) > rng+3 {
+		js(w, map[string]any{"ok": false})
+		return
+	}
+	if b.W == "c4" {
+		u := S.Users[who.ID]
+		if !spendCoins(u, gpf(who.ID), 300) {
+			fail(w, 402, "C4 costs 🪙 300")
+			return
+		}
+		ledger(who.ID, spentAmt(u, 300), "city", "Island C4")
+	}
+	islHitAt[who.ID] = ms
+	hit := func(o *IslB, d int) {
+		o.HP -= d
+	}
+	hit(tg, dmg)
+	if b.W == "c4" || b.W == "heli" || b.W == "tank" {
+		rad, part := 4.0, 0.4
+		if b.W == "c4" {
+			rad, part = 7.0, 0.6
+		}
+		for _, o := range st.B {
+			if o != tg && cxDist(o.X, o.Z, tg.X, tg.Z) <= rad {
+				hit(o, int(float64(dmg)*part))
+			}
+		}
+	}
+	var keep []*IslB
+	gone := 0
+	for _, o := range st.B {
+		if o.HP > 0 {
+			keep = append(keep, o)
+		} else {
+			gone++
+			if k, found := islKinds[o.K]; found {
+				cxNote(st.Pres, "alert", "💥 Your "+k.Name+" was destroyed by "+cxName(who.ID)+".")
+			}
+		}
+	}
+	st.B = keep
+	save()
+	acMu.Lock()
+	if rm := acRooms[acWhere[who.ID]]; rm != nil && rm.P[who.ID] != nil {
+		rm.P[who.ID].Fc = (rm.P[who.ID].Fc + 1) % 1000
+		rm.P[who.ID].LastFire = ms
+	}
+	acMu.Unlock()
+	js(w, map[string]any{"ok": true, "hp": tg.HP, "gone": gone})
+}
+func islPvpH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Target string `json:"target"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if b.Target == "" || b.Target == who.ID {
+		js(w, map[string]any{"ok": false})
+		return
+	}
+	zone, px, pz, ok := cxWhere(who.ID)
+	if !ok || zone != "out" {
+		fail(w, 400, "You can only fight outdoors")
+		return
+	}
+	wp, has := cxWeap[cxEqOf(who.ID)]
+	if !has {
+		fail(w, 400, "Equip a weapon first")
+		return
+	}
+	tx, tz, tzone, tdmg, tok := islPeer(who.ID, b.Target)
+	if !tok || tzone != "out" || tdmg >= 100 {
+		js(w, map[string]any{"ok": false})
+		return
+	}
+	if cxDist(px, pz, 0, 8) < 30 || cxDist(tx, tz, 0, 8) < 30 {
+		fail(w, 400, "The plaza is a no-fight zone")
+		return
+	}
+	ms := time.Now().UnixMilli()
+	if ms-islHitAt[who.ID] < wp.RateMs-25 {
+		js(w, map[string]any{"ok": false})
+		return
+	}
+	if cxDist(px, pz, tx, tz) > wp.Range+4 {
+		js(w, map[string]any{"ok": false})
+		return
+	}
+	islHitAt[who.ID] = ms
+	ko, _ := cxApplyDmg(map[string]int{b.Target: wp.Dmg}, ms)
+	for _, id := range ko {
+		cxKnockedOut(id)
+		islOnKill(who.ID, id)
+	}
+	save()
+	acMu.Lock()
+	if rm := acRooms[acWhere[who.ID]]; rm != nil && rm.P[who.ID] != nil {
+		rm.P[who.ID].Fc = (rm.P[who.ID].Fc + 1) % 1000
+		rm.P[who.ID].LastFire = ms
+	}
+	acMu.Unlock()
+	js(w, map[string]any{"ok": true, "ko": len(ko) > 0})
+}
+func init() {
+	for path, h := range map[string]http.HandlerFunc{
+		"/api/city/x/pvp": islPvpH, "/api/city/isl/state": islStateH, "/api/city/isl/buy": islBuyH, "/api/city/isl/claim": islClaimH,
+		"/api/city/isl/build": islBuildH, "/api/city/isl/train": islTrainH, "/api/city/isl/collect": islCollectH,
+		"/api/city/isl/war": islWarH, "/api/city/isl/hit": islHitH,
+	} {
+		http.HandleFunc(path, h)
+	}
 }
