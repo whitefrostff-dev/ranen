@@ -16511,7 +16511,7 @@ func cxCombatTick() {
 				b := &cxBases[i]
 				if cxDist(s.X, s.Z, b.X, b.Z) < 46 {
 					if n := cxAlive(cxCampOf(s.Room, b.ID)); n > 0 {
-						if v := float64(cxMin(30, 5*n)); v > d {
+						if v := float64(cxMin(8, n+1)); v > d {
 							d = v
 						}
 					}
@@ -16601,6 +16601,7 @@ func cxHitH(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		Base string `json:"base"`
 		I    int    `json:"i"`
+		Heli bool   `json:"heli"`
 	}
 	who := cxBegin(w, r, true, &b)
 	if who == nil {
@@ -16615,6 +16616,9 @@ func cxHitH(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wp, has := cxWeap[cxEqOf(who.ID)]
+	if b.Heli {
+		wp, has = cxWeapon{"Chopper missile", 55, 1000, 320}, true
+	}
 	if !has {
 		fail(w, 400, "Equip a weapon first")
 		return
