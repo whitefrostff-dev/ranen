@@ -16529,6 +16529,16 @@ func cxCombatTick() {
 					}
 				}
 			}
+			for _, ist := range cx2().Isl {
+				if ist.Pres == s.ID {
+					continue
+				}
+				for _, ib := range ist.B {
+					if ib.K == "tower" && ib.HP > 0 && cxDist(s.X, s.Z, ib.X, ib.Z) < 36 {
+						d += 3
+					}
+				}
+			}
 		}
 		if d <= 0 {
 			continue
@@ -16981,6 +16991,7 @@ type IslB struct {
 	X  float64 `json:"x"`
 	Z  float64 `json:"z"`
 	HP int     `json:"hp"`
+	R  int     `json:"r"`
 }
 type IslState struct {
 	Pres  string  `json:"pres"`
@@ -17005,6 +17016,7 @@ var islKinds = map[string]islKind{
 	"tower": {"Guard tower", 700, 260, 6},
 	"base":  {"Military base", 3000, 700, 1},
 	"mine":  {"Mine", 2500, 320, 1},
+	"barracks": {"Barracks", 1800, 400, 3},
 }
 var islOreRate = map[string]int{"gold": 500, "diamond": 800, "emerald": 600, "pearls": 450, "oil": 400, "iron": 250}
 var islHitAt = map[string]int64{}
@@ -17048,16 +17060,22 @@ func islPeer(me, other string) (float64, float64, string, int, bool) {
 	return p.X, p.Z, p.Zone, p.Dmg, true
 }
 func islOreReady(d *IslDef, st *IslState) int {
-	if d.Ore == "" || st.OreAt == 0 {
+	if st.OreAt == 0 {
 		return 0
 	}
-	has := false
+	rate := 0
 	for _, b := range st.B {
-		if b.K == "mine" && b.HP > 0 {
-			has = true
+		if b.HP <= 0 {
+			continue
+		}
+		if b.K == "mine" && d.Ore != "" {
+			rate += islOreRate[d.Ore]
+		}
+		if b.K == "house" {
+			rate += 60
 		}
 	}
-	if !has {
+	if rate == 0 {
 		return 0
 	}
 	el := now() - st.OreAt
@@ -17067,7 +17085,7 @@ func islOreReady(d *IslDef, st *IslState) int {
 	if el < 0 {
 		el = 0
 	}
-	return int(el) * islOreRate[d.Ore] / 3600
+	return int(el) * rate / 3600
 }
 func islPower(st *IslState) float64 {
 	p := float64(st.Sold) + float64(st.Tank)*8
@@ -17099,7 +17117,7 @@ func islView(d *IslDef, me string) map[string]any {
 	}
 	bl := []map[string]any{}
 	for _, b := range st.B {
-		bl = append(bl, map[string]any{"id": b.ID, "k": b.K, "x": b.X, "z": b.Z, "hp": b.HP})
+		bl = append(bl, map[string]any{"id": b.ID, "k": b.K, "x": b.X, "z": b.Z, "hp": b.HP, "r": b.R})
 	}
 	v["owned"] = true
 	v["pres"] = st.Pres
@@ -17170,7 +17188,7 @@ func islBuyH(w http.ResponseWriter, r *http.Request) {
 	}
 	ledger(who.ID, spentAmt(u, d.Price), "city", "Island "+d.Name)
 	acLogTx(who.ID, "island:"+d.ID, d.Price)
-	cx2().Isl[d.ID] = &IslState{Pres: who.ID, Since: now()}
+	cx2().Isl[d.ID] = &IslState{Pres: who.ID, Since: now(), OreAt: now()}
 	save()
 	js(w, map[string]any{"ok": true, "msg": "👑 You are now President of " + d.Name + "!"})
 }
@@ -17203,7 +17221,7 @@ func islClaimH(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Clear every bandit first")
 		return
 	}
-	cx2().Isl[d.ID] = &IslState{Pres: who.ID, Since: now()}
+	cx2().Isl[d.ID] = &IslState{Pres: who.ID, Since: now(), OreAt: now()}
 	save()
 	js(w, map[string]any{"ok": true, "msg": "👑 You took " + d.Name + " and are its President!"})
 }
@@ -17213,6 +17231,7 @@ func islBuildH(w http.ResponseWriter, r *http.Request) {
 		K  string  `json:"k"`
 		X  float64 `json:"x"`
 		Z  float64 `json:"z"`
+		R  int     `json:"r"`
 	}
 	who := cxBegin(w, r, true, &b)
 	if who == nil {
@@ -17257,10 +17276,7 @@ func islBuildH(w http.ResponseWriter, r *http.Request) {
 	ledger(who.ID, spentAmt(u, kd.Cost), "city", "Island build "+kd.Name)
 	acLogTx(who.ID, "islbuild:"+b.K, kd.Cost)
 	st.NextB++
-	st.B = append(st.B, &IslB{ID: "b" + strconv.Itoa(st.NextB), K: b.K, X: b.X, Z: b.Z, HP: kd.HP})
-	if b.K == "mine" && st.OreAt == 0 {
-		st.OreAt = now()
-	}
+	st.B = append(st.B, &IslB{ID: "b" + strconv.Itoa(st.NextB), K: b.K, X: b.X, Z: b.Z, HP: kd.HP, R: ((b.R % 4) + 4) % 4})
 	save()
 	js(w, map[string]any{"ok": true, "msg": kd.Name + " built"})
 }
@@ -17296,7 +17312,7 @@ func islTrainH(w http.ResponseWriter, r *http.Request) {
 	have := 0
 	switch b.K {
 	case "soldier":
-		cost, capN, have = 150, 80, st.Sold
+		cost, capN, have = 150, cxMin(90, 30+20*islCount(st, "barracks")), st.Sold
 	case "tank":
 		cost, capN, have = 1500, 6, st.Tank
 		if n > 3 {
@@ -17357,7 +17373,7 @@ func islCollectH(w http.ResponseWriter, r *http.Request) {
 	st.OreAt = now()
 	cxPay(who.ID, amt)
 	save()
-	js(w, map[string]any{"ok": true, "msg": "⛏ Collected 🪙 " + strconv.Itoa(amt) + " from the mine"})
+	js(w, map[string]any{"ok": true, "msg": "💰 Collected 🪙 " + strconv.Itoa(amt) + " from your island"})
 }
 func islWarH(w http.ResponseWriter, r *http.Request) {
 	var b struct {
@@ -17469,6 +17485,74 @@ func islWarH(w http.ResponseWriter, r *http.Request) {
 	}
 	save()
 	js(w, map[string]any{"ok": true, "win": win, "lossS": lossS, "lossT": lossT, "att": int(att), "def": int(def), "msg": msg})
+}
+func islRepairH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID  string `json:"id"`
+		BID string `json:"bid"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	st := cx2().Isl[b.ID]
+	if st == nil || st.Pres != who.ID {
+		fail(w, 403, "Only the President can repair")
+		return
+	}
+	for _, o := range st.B {
+		if o.ID != b.BID {
+			continue
+		}
+		kd := islKinds[o.K]
+		if o.HP >= kd.HP {
+			fail(w, 409, "Already in perfect shape")
+			return
+		}
+		cost := cxMax(10, (kd.HP-o.HP)*kd.Cost/kd.HP/2)
+		u := S.Users[who.ID]
+		if !spendCoins(u, gpf(who.ID), cost) {
+			fail(w, 402, "Repairs cost 🪙 "+strconv.Itoa(cost))
+			return
+		}
+		ledger(who.ID, spentAmt(u, cost), "city", "Island repair "+kd.Name)
+		o.HP = kd.HP
+		save()
+		js(w, map[string]any{"ok": true, "msg": "🔧 " + kd.Name + " repaired for 🪙 " + strconv.Itoa(cost)})
+		return
+	}
+	fail(w, 404, "Building not found")
+}
+func islDemolishH(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID  string `json:"id"`
+		BID string `json:"bid"`
+	}
+	who := cxBegin(w, r, true, &b)
+	if who == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	st := cx2().Isl[b.ID]
+	if st == nil || st.Pres != who.ID {
+		fail(w, 403, "Only the President can demolish")
+		return
+	}
+	for i, o := range st.B {
+		if o.ID != b.BID {
+			continue
+		}
+		kd := islKinds[o.K]
+		st.B = append(st.B[:i], st.B[i+1:]...)
+		cxPay(who.ID, kd.Cost/2)
+		save()
+		js(w, map[string]any{"ok": true, "msg": "🗑 Demolished. Refunded 🪙 " + strconv.Itoa(kd.Cost/2)})
+		return
+	}
+	fail(w, 404, "Building not found")
 }
 func islWeapDmg(w string, gun int) (int, float64, int64, bool) {
 	switch w {
@@ -17642,7 +17726,7 @@ func init() {
 	for path, h := range map[string]http.HandlerFunc{
 		"/api/city/x/pvp": islPvpH, "/api/city/isl/state": islStateH, "/api/city/isl/buy": islBuyH, "/api/city/isl/claim": islClaimH,
 		"/api/city/isl/build": islBuildH, "/api/city/isl/train": islTrainH, "/api/city/isl/collect": islCollectH,
-		"/api/city/isl/war": islWarH, "/api/city/isl/hit": islHitH,
+		"/api/city/isl/war": islWarH, "/api/city/isl/hit": islHitH, "/api/city/isl/repair": islRepairH, "/api/city/isl/demolish": islDemolishH,
 	} {
 		http.HandleFunc(path, h)
 	}
