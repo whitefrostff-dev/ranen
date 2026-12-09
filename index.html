@@ -648,7 +648,7 @@ nav .pl2{width:38px;height:38px;flex:0 0 38px;align-self:center;margin:0 5px;bor
 <script>
 const $=s=>document.querySelector(s),E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const VB='<svg class="vb" aria-label="Verified"><use href="#vf"/></svg>';
-let T=null,ME,tab='feed',posts=[],cur,ppl=[],peer,poll,th='dark',gid,mut=true,rf='y',SG={};
+let T=null,ME,tab='feed',posts=[],cur,ppl=[],peer,poll,th='dark',gid,mut=(localStorage.getItem('am_mut')==='1'),rf='y',SG={};
 try{T=localStorage.getItem('tk');th=localStorage.getItem('th')||th}catch(e){}
 document.documentElement.dataset.t=th;
 let CS={snd:1,pop:1,con:1};try{CS=Object.assign(CS,JSON.parse(localStorage.getItem('cs')||'{}'))}catch(e){}
@@ -754,7 +754,7 @@ async function reels(){
   const feed=$('#reel-feed');if(!feed)return;
   reelObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{
     const section=entry.target,video=section.querySelector('video');
-    if(entry.isIntersecting){reelActiveId=section.dataset.reel;if(!section.dataset.viewSent){section.dataset.viewSent='1';A('reelview',{id:reelActiveId}).catch(()=>{})}if(!section.dataset.eventsBound){section.dataset.eventsBound='1';const vv=section.querySelector('video');vv.addEventListener('ended',()=>A('reelsignal',{id:section.dataset.reel,kind:'complete'}).catch(()=>{}));vv.addEventListener('pause',()=>{if(vv.currentTime>2&&vv.duration&&vv.currentTime/vv.duration<.25)A('reelsignal',{id:section.dataset.reel,kind:'skip'}).catch(()=>{})})}document.querySelectorAll('.reel video').forEach(other=>{if(other!==video)other.pause()});video.play().then(()=>section.classList.remove('paused')).catch(()=>section.classList.add('paused'))}
+    if(entry.isIntersecting){reelActiveId=section.dataset.reel;if(!section.dataset.viewSent){section.dataset.viewSent='1';A('reelview',{id:reelActiveId}).catch(()=>{})}if(!section.dataset.eventsBound){section.dataset.eventsBound='1';const vv=section.querySelector('video');vv.addEventListener('ended',()=>A('reelsignal',{id:section.dataset.reel,kind:'complete'}).catch(()=>{}));vv.addEventListener('pause',()=>{if(vv.currentTime>2&&vv.duration&&vv.currentTime/vv.duration<.25)A('reelsignal',{id:section.dataset.reel,kind:'skip'}).catch(()=>{})})}document.querySelectorAll('.reel video').forEach(other=>{if(other!==video)other.pause()});window.rlPlay(video,section)}
     else {video.pause();section.classList.remove('paused')}
   }),{root:feed,threshold:.72});
   document.querySelectorAll('.reel').forEach(section=>reelObserver.observe(section));
@@ -955,7 +955,7 @@ $('#app').onclick=async e=>{
     else if(a=='nv')go(b.dataset.t);
     else if(a=='rf'){rf=b.dataset.v;reels()}
     else if(a=='pp'){const v=b.matches('video')?b:b.closest('.reel')?.querySelector('video');if(v){if(v.paused){await v.play();v.closest('.reel')?.classList.remove('paused')}else{v.pause();v.closest('.reel')?.classList.add('paused')}}}
-    else if(a=='mu'){mut=!mut;document.querySelectorAll('.reel video').forEach(v=>v.muted=mut);document.querySelectorAll('[data-a=mu]').forEach(m=>m.textContent=mut?'🔇':'🔊')}
+    else if(a=='mu'){mut=!mut;try{localStorage.setItem('am_mut',mut?'1':'0')}catch(e){}document.querySelectorAll('.reel video').forEach(v=>v.muted=mut);document.querySelectorAll('[data-a=mu]').forEach(m=>m.textContent=mut?'🔇':'🔊')}
     else if(a=='rfol'){ME=await A('follow2',{id:i});b.textContent=(ME.Following||[]).includes(i)?'Following':'Follow';paint()}
     else if(a=='sh'){await reelShare(i)}
     else if(a=='rbm'){await A('save',{id:i});A('reelsignal',{id:i,kind:'save'}).catch(()=>{});ME=await A('me');const saved=reelSaved(i);b.classList.toggle('on',saved);b.innerHTML=(saved?'🔖':'♧')+'<span>Save</span>';toast(saved?'Reel saved':'Removed from saved')}
@@ -6867,13 +6867,13 @@ try{
  const wrapA=(a)=>{while(a>Math.PI)a-=Math.PI*2;while(a<-Math.PI)a+=Math.PI*2;return a};
  MENU.pvLook=(L)=>{try{if(!MENU.open)return;if(MENU.pv)scene.remove(MENU.pv);const a=makeMine(L,MENU.sel);a.scale.setScalar(BIGS);a.position.set(pos.x,0,pos.z);scene.add(a);MENU.pv=a}catch(e){}};
  // knocked-down people
- const kd=new Map();let hitCd=0;
- const bumpOne=(gr,dx,dz,sp)=>{if(!gr||kd.has(gr))return;kd.set(gr,{t:2.4,vx:dx*sp*.55,vz:dz*sp*.55,sp:sp});hitCd=.25;try{fxRing(gr.position.x,gr.position.z,0xffcc66)}catch(e){}try{window.AmxSnd.thud(.8)}catch(e){}};
+ const kd=new Map();window.__amKd=kd;let hitCd=0;
+ const bumpOne=(gr,dx,dz,sp,dur)=>{if(!gr||kd.has(gr))return;kd.set(gr,{t:dur||2.4,t0:dur||2.4,vx:dx*sp*.55,vz:dz*sp*.55,sp:sp});hitCd=.25;try{fxRing(gr.position.x,gr.position.z,0xffcc66)}catch(e){}try{window.AmxSnd.thud(.8)}catch(e){}};
  const carHits=(dt)=>{if(!drv||zone!=='out'||Math.abs(drv.v)<7)return;const sx=Math.sin(drv.h),sz=Math.cos(drv.h),fx=pos.x+sx*(drv.v>0?2:-2),fz=pos.z+sz*(drv.v>0?2:-2);const dir=drv.v>0?1:-1;let n=0;
   const test=(gr)=>{if(!gr||!gr.visible)return;const q=gr.position;if(Math.abs(q.x-fx)<2&&Math.abs(q.z-fz)<2&&Math.hypot(q.x-fx,q.z-fz)<2.1){bumpOne(gr,sx*dir,sz*dir,Math.abs(drv.v));n++}};
   try{AMB.forEach(a=>test(a.g))}catch(e){}try{remote.forEach(v=>test(v.g||(v.o)))}catch(e){}
   if(n)toast('💥 Bump! '+n+(n>1?' people':' person')+' knocked down')};
- const kdStep=(dt)=>{kd.forEach((k,gr)=>{k.t-=dt;const q=gr.position;if(k.t>0){const a=Math.min(1,(2.4-k.t)*5);gr.rotation.x=-Math.PI/2*a;q.y=.3*a;q.x+=k.vx*dt;q.z+=k.vz*dt;k.vx*=.93;k.vz*=.93}else{gr.rotation.x=0;q.y=0;kd.delete(gr)}})};
+ const kdStep=(dt)=>{kd.forEach((k,gr)=>{k.t-=dt;const q=gr.position;if(k.t>0){const a=Math.min(1,((k.t0||2.4)-k.t)*5);gr.rotation.x=-Math.PI/2*a;q.y=.3*a;q.x+=k.vx*dt;q.z+=k.vz*dt;k.vx*=.93;k.vz*=.93}else{gr.rotation.x=0;q.y=0;kd.delete(gr)}})};
  // raider patrol boats that chase anyone on the water
  const RB=[];
  const mkRB=(x,z,h,hx,hz,rad)=>{try{const Wd2=worlds.out,b=speedboat(0x1a1a1a);b.position.set(x,.05,z);b.rotation.y=h;let c=null;try{c=makeAvatar([3,3,4,2,2],0,{top:0x2b2b2b,topK:'hoodie',bot:0x111111,mask:1});c.scale.setScalar(.8);c.position.set(0,.5,-.3);b.add(c)}catch(e){}Wd2.g.add(b);RB.push({b,x,z,h,hx,hz,rad,t:Math.random()*6,fire:2,ph:Math.random()*6})}catch(e){console.error('raiderboat',e)}};
@@ -7021,7 +7021,7 @@ try{
   {id:'i7',name:'Iron Fang',x:210,z:430,r:48,kind:'bandit',ore:'diamond',price:0},
   {id:'i8',name:"Dead Man's Reef",x:470,z:100,r:50,kind:'bandit',ore:'oil',price:0}];
  const ORE={gold:['Gold',0xf5c542],diamond:['Diamonds',0x7dd3fc],emerald:['Emeralds',0x34d399],pearls:['Pearls',0xf3e8ff],oil:['Oil',0x1f2937],iron:['Iron',0x9ca3af]};
- const KINDS_I={wall:['🧱','Wall',120],house:['🏠','House',900],tower:['🗼','Guard tower',700],base:['🎖','Military base',3000],mine:['⛏','Mine',2500]};
+ const KINDS_I={wall:['🧱','Wall',120],house:['🏠','House',900],tower:['🗼','Guard tower',700],barracks:['🏕','Barracks',1800],base:['🎖','Military base',3000],mine:['⛏','Mine',2500]};
  const GEO={box:new THREE.BoxGeometry(1,1,1),cyl:new THREE.CylinderGeometry(1,1,1,20),sph:new THREE.SphereGeometry(1,12,8),cone:new THREE.ConeGeometry(1,1,8)};
  const MTC={};const mtl=(c,em)=>{const k=c+'_'+(em||0);return MTC[k]||(MTC[k]=new THREE.MeshLambertMaterial({color:c,emissive:em||0}))};
  const mkm=(geo,c,sx,sy,sz,x,y,z,par,em)=>{const o=new THREE.Mesh(GEO[geo],mtl(c,em));o.scale.set(sx,sy,sz);o.position.set(x,y,z);(par||worlds.out.g).add(o);return o};
@@ -7068,19 +7068,20 @@ try{
   for(let i=0;i<8;i++){const o=makeAvatar([3,3,4,2,2],i%2?1:0,{top:0x2b2b2b,topK:'hoodie',bot:0x111111,mask:1});try{o.add(mkLabel('🏴 Bandit'))}catch(e){}const gm=CXH.gunMesh(i%3===0?'sniper':'rifle');gm.position.set(.34,1.02,.4);o.add(gm);o.visible=false;o.userData.pitch=.45+(i%4)*.08;scene.add(o);b.bodies.push(o);b.shoot.push(1+Math.random()*2)}};
  ISL.forEach(d=>{try{buildIsland(d);if(d.kind==='bandit')addBanditCamp(d)}catch(e){console.error('island',d.id,e)}});
  // --- buildings from server state ---
- const BH={wall:150,house:320,tower:260,base:700,mine:320};
+ const BH={wall:150,house:320,tower:260,base:700,mine:320,barracks:400};
  const bldMesh=(k,id,I)=>{const g=new THREE.Group(),n=parseInt(id.slice(1))||0;
-  if(k==='wall'){const w=mkm('box',0x9097a1,4,2.2,.8,0,1.1,0,g);mkm('box',0x6d737d,4.1,.3,.95,0,2.3,0,g);if(n%2)g.rotation.y=Math.PI/2}
+  if(k==='wall'){const w=mkm('box',0x9097a1,4,2.2,.8,0,1.1,0,g);mkm('box',0x6d737d,4.1,.3,.95,0,2.3,0,g)}
+  else if(k==='barracks'){mkm('box',0x6b7a4d,10,3.2,4.4,0,1.6,0,g);mkm('box',0x4a5535,10.6,.5,5,0,3.4,0,g);[-3,0,3].forEach(x=>mkm('box',0x9fc7e8,1,.9,.2,x,2,2.25,g,0x223344));mkm('cyl',0x888888,.1,5,.1,5.6,2.5,0,g);mkm('box',0x3b5d2a,.1,.9,1.5,5.6,4.7,.8,g)}
   else if(k==='house'){mkm('box',0xe8d5b0,6,3.2,6,0,1.6,0,g);const r=mkm('cone',0xb45309,5.2,2.2,5.2,0,4.3,0,g);r.rotation.y=Math.PI/4;mkm('box',0x5b3a21,1.2,2.1,.2,0,1.05,3.05,g);[-1,1].forEach(s=>mkm('box',0x9fc7e8,1.1,1,.2,s*1.9,1.9,3.05,g,0x223344))}
   else if(k==='tower'){mkm('cyl',0x6b7280,1.3,8,1.3,0,4,0,g);mkm('box',0x4b5563,3,1.6,3,0,8.6,0,g);mkm('box',0xffd27a,.5,.8,.5,0,9.8,0,g,0x886600)}
   else if(k==='base'){mkm('box',0x4b5563,14,5,9,0,2.5,0,g);mkm('box',0x374151,14.6,.8,9.6,0,5.2,0,g);mkm('box',0x1f2937,5,3.6,.3,0,1.8,4.55,g);const dish=mkm('cyl',0xcbd5e1,1.4,.2,1.4,5,6.4,-2,g);dish.rotation.x=.7;mkm('box',0x2d3340,40,.12,7,0,.07,12,g);for(let i=-8;i<=8;i++)mkm('box',0xf5f5f5,1.6,.14,.3,i*2.2,.14,12,g);const pd=mkm('cyl',0x2d3340,3.2,.12,3.2,-11,.07,-8,g);mkm('box',0xffd23f,2.4,.14,.4,-11,.15,-8,g)}
   else if(k==='mine'){mkm('box',0x6b4a2f,3,.4,3,0,.2,0,g);[[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([a,b])=>{const l=mkm('box',0x7a5230,.25,6,.25,a*1.1,3,b*1.1,g);l.rotation.z=-a*.12});mkm('box',0x5b3a21,3,.3,3,0,6,0,g);mkm('cyl',0x1f2937,.5,2,.5,0,2,0,g);const oe=ORE[I.d.ore];mkm('sph',oe?oe[1]:0xf5c542,.8,.8,.8,2.6,.8,1.5,g,oe?oe[1]:0)}
   return g};
- const bldBox=(b)=>{const hw=b.k==='wall'?(((parseInt(b.id.slice(1))||0)%2)?[.5,2.1]:[2.1,.5]):b.k==='house'?[3.1,3.1]:b.k==='tower'?[1.6,1.6]:b.k==='base'?[7.2,4.7]:[1.6,1.6];return{x0:b.x-hw[0],x1:b.x+hw[0],z0:b.z-hw[1],z1:b.z+hw[1],h:b.k==='tower'?9:b.k==='wall'?2.3:b.k==='house'?4:b.k==='base'?5.5:6}};
+ const bldBox=(b)=>{const odd=((b.r!==undefined?b.r:(b.k==='wall'?(parseInt(b.id.slice(1))||0):0))%2)===1;const sw=(a)=>odd?[a[1],a[0]]:a;const hw=b.k==='wall'?sw([2.1,.5]):b.k==='house'?[3.1,3.1]:b.k==='tower'?[1.6,1.6]:b.k==='base'?sw([7.2,4.7]):b.k==='barracks'?sw([5.2,2.3]):[1.6,1.6];return{x0:b.x-hw[0],x1:b.x+hw[0],z0:b.z-hw[1],z1:b.z+hw[1],h:b.k==='tower'?9:b.k==='wall'?2.3:b.k==='house'?4:b.k==='base'?5.5:6}};
  const rubble=(x,z,k)=>{const n=k==='base'?10:k==='house'?7:4;for(let i=0;i<n;i++){const m=mkm('box',0x3b3633,.5+Math.random()*1.1,.3+Math.random()*.5,.5+Math.random()*1.1,x+(Math.random()-.5)*5,.2,z+(Math.random()-.5)*5);m.rotation.y=Math.random()*3;wrecks.push({mesh:m,hulk:null,pts:[],t:90,rub:1})}};
  const syncBuildings=(I)=>{const st=I.st;if(!st||!st.owned)return;const seen=new Set();
   (st.b||[]).forEach(b=>{seen.add(b.id);let e=I.bm.get(b.id);
-   if(!e){const gr=bldMesh(b.k,b.id,I);gr.position.set(b.x,0,b.z);worlds.out.g.add(gr);const col=bldBox(b);col.bid=b.id;col.isl=I.d.id;worlds.out.col.push(col);e={gr,col,b,hp:b.hp,max:BH[b.k]||300,sm:0};I.bm.set(b.id,e)}
+   if(!e){const gr=bldMesh(b.k,b.id,I);gr.rotation.y=(b.r!==undefined?b.r:(b.k==='wall'?(parseInt(b.id.slice(1))||0)%2:0))*Math.PI/2;gr.position.set(b.x,0,b.z);worlds.out.g.add(gr);const col=bldBox(b);col.bid=b.id;col.isl=I.d.id;worlds.out.col.push(col);e={gr,col,b,hp:b.hp,max:BH[b.k]||300,sm:0};I.bm.set(b.id,e)}
    e.b=b;e.hp=b.hp;const f=e.hp/e.max;if(f<.55&&!e.dark){e.dark=true;try{e.gr.traverse(o=>{if(o.isMesh&&o.material&&o.material.color){o.material=o.material.clone();o.material.color.multiplyScalar(.45)}})}catch(_){}}});
   I.bm.forEach((e,id)=>{if(seen.has(id))return;const q=worlds.out.col.indexOf(e.col);if(q>=0)worlds.out.col.splice(q,1);worlds.out.g.remove(e.gr);I.bm.delete(id);boom(e.b.x,3,e.b.z,true);fire(e.b.x,1,e.b.z,10,1.4);rubble(e.b.x,e.b.z,e.b.k)})};
  const applyIsl=()=>{ISL.forEach(d=>{const I=IS[d.id],st=islData[d.id];if(!I||!st)return;I.st=st;
@@ -7091,18 +7092,20 @@ try{
  const islPoll=async()=>{if(islBusy||zone!=='out')return;islBusy=true;try{const r=await api('isl/state');(r.isl||[]).forEach(v=>{islData[v.id]=v});applyIsl()}catch(e){}islBusy=false};
  let ipT=0;
  // --- soldiers (guard / follow) ---
- const SQ={mode:'guard'};
+ const SQ={mode:'guard',form:'wedge',anchor:null};
+ const FORMS={column:['▮','Column'],line:['➖','Line'],wedge:['🔻','Wedge'],circle:['⭕','Circle'],square:['⬜','Square']};
+ const formPos=(i,n,f)=>{const sp=2.5;if(f==='column')return[0,3+i*sp];if(f==='line')return[(i-(n-1)/2)*sp,3.5];if(f==='circle'){const a=i/n*Math.PI*2,r=3.5+n*.28;return[Math.cos(a)*r,Math.sin(a)*r];}if(f==='square'){const c=Math.ceil(Math.sqrt(n));return[((i%c)-(c-1)/2)*sp,3+Math.floor(i/c)*sp]}const row=Math.floor(i/2)+1,sd=i%2?1:-1;return[sd*row*1.9,2.2+row*2.2]};
  const camoOpt={top:0x4b5d3a,topK:'hoodie',bot:0x3a4a2c,mask:0};
- const syncSoldiers=(I)=>{const st=I.st;const want=st&&st.owned?Math.min(10,st.sold||0):0;
+ const syncSoldiers=(I)=>{const st=I.st;const want=st&&st.owned?Math.min(20,st.sold||0):0;
   while(I.sold.length<want){try{const o=makeAvatar([2,2,4,2,2],I.sold.length%2?1:0,camoOpt);const bb=(st.b||[]).find(b=>b.k==='base');const bx0=bb?bb.x:I.d.x,bz0=bb?bb.z:I.d.z;o.userData.home={x:bx0,z:bz0};o.userData.w={x:bx0,z:bz0+12};o.position.set(bx0+(Math.random()-.5)*10,0,bz0+8+Math.random()*6);o.visible=false;scene.add(o);I.sold.push(o)}catch(e){break}}
   while(I.sold.length>want){const o=I.sold.pop();scene.remove(o)}};
- const soldStep=(dt)=>{const now=performance.now()/1000;for(const k in IS){const I=IS[k],st=I.st;if(!st||!I.sold.length)continue;const dI=Math.hypot(pos.x-I.d.x,pos.z-I.d.z);const near=dI<260&&zone==='out';const follow=st.mine&&SQ.mode==='follow';
+ const soldStep=(dt)=>{const now=performance.now()/1000;for(const k in IS){const I=IS[k],st=I.st;if(!st||!I.sold.length)continue;const dI=Math.hypot(pos.x-I.d.x,pos.z-I.d.z);const near=dI<260&&zone==='out';const follow=st.mine&&SQ.mode==='follow',fm=follow||(st.mine&&SQ.mode==='post');
    I.sold.forEach((o,i)=>{o.visible=near;if(!near)return;const u=o.userData;let tx,tz,sp=2.2;
-    if(follow){const a=i/Math.max(1,I.sold.length)*Math.PI*2;tx=pos.x+Math.cos(a)*(3+(i%3));tz=pos.z+Math.sin(a)*(3+(i%3));sp=Math.hypot(o.position.x-tx,o.position.z-tz)>8?7:3;if(Math.hypot(o.position.x-pos.x,o.position.z-pos.z)>70){o.position.x=tx;o.position.z=tz}}
+    if(fm){const an=follow?{x:pos.x,z:pos.z,h:pos.h}:(SQ.anchor||{x:pos.x,z:pos.z,h:pos.h});const q=formPos(i,I.sold.length,SQ.form),ch=Math.cos(an.h),sh=Math.sin(an.h);tx=an.x+ch*q[0]-sh*q[1];tz=an.z-sh*q[0]-ch*q[1];u.fh=an.h;sp=Math.hypot(o.position.x-tx,o.position.z-tz)>8?7:3.6;if(Math.hypot(o.position.x-tx,o.position.z-tz)>70){o.position.x=tx;o.position.z=tz}}
     else if(SQ.mode==='hold'&&st.mine){tx=o.position.x;tz=o.position.z}
     else{if(!u.wt||u.wt<now){u.wt=now+4+Math.random()*5;u.w={x:u.home.x+(Math.random()-.5)*26,z:u.home.z+(Math.random()-.5)*26}}tx=u.w.x;tz=u.w.z}
     const dx=tx-o.position.x,dz=tz-o.position.z,dd=Math.hypot(dx,dz),mv=dd>.8;
-    if(mv){const s=Math.min(dd,sp*dt);const nx=o.position.x+dx/dd*s,nz=o.position.z+dz/dd*s;if(!waterAt(nx,nz)){o.position.x=nx;o.position.z=nz}o.rotation.y=Math.atan2(dx,dz)}
+    if(mv){const s=Math.min(dd,sp*dt);const nx=o.position.x+dx/dd*s,nz=o.position.z+dz/dd*s;if(!waterAt(nx,nz)){o.position.x=nx;o.position.z=nz}o.rotation.y=Math.atan2(dx,dz)}else if(fm&&u.fh!==undefined)o.rotation.y=u.fh;
     try{animAvatar(o,mv?1:0,clock,0)}catch(e){}})}};
  // --- parked military vehicles at the base ---
  const syncParked=(I)=>{const st=I.st;const bb=st&&st.owned&&(st.b||[]).find(b=>b.k==='base');
@@ -7131,8 +7134,19 @@ try{
  const sendHit=(I,b,w)=>api('isl/hit',{id:I.d.id,bid:b.id,w:w||''}).then(r=>{if(r&&r.ok){b.hp=r.hp;const e=I.bm.get(b.id);if(e)e.hp=r.hp;if(r.gone||r.hp<=0)setTimeout(islPoll,250)}return r}).catch(e=>{if(e&&/Equip|own|C4/.test(e.message||''))toast(e.message);return null});
  const islBlast=(x,z,w)=>{let best=null,bd=9;enemyBlds().forEach(o=>{const d=Math.hypot(o.b.x-x,o.b.z-z);if(d<bd){bd=d;best=o}});if(best)sendHit(best.I,best.b,w||'heli')};
  window.__amIsl={shoot:(h,g)=>{let best=null,bf=1e9;const sx=Math.sin(h),cz=Math.cos(h);enemyBlds().forEach(o=>{const dx=o.b.x-pos.x,dz=o.b.z-pos.z,f=dx*sx+dz*cz,lat=Math.abs(dx*cz-dz*sx);const half=o.b.k==='base'?7:o.b.k==='house'?3.4:o.b.k==='wall'?2.4:2;if(f>0&&f<g.range&&lat<half+.7&&f<bf){bf=f;best=o}});if(!best)return false;sendHit(best.I,best.b,'');puff(best.b.x+(Math.random()-.5)*2,2,best.b.z+(Math.random()-.5)*2,.4,.5,0xd8d2c8);return true}};
- window.__amNpcHit=(i,h)=>{const a=AMB[i];if(!a||!a.g)return;bumpOne(a.g,Math.sin(h),Math.cos(h),14);toast('💫 Citizen knocked down')};
+ const amNpcH=new Map(),amNpcF=new Map();
+ window.__amNpcHit=(i,h)=>{const a=AMB[i];if(!a||!a.g)return;const gr=a.g;let s=amNpcH.get(gr);if(!s){s={hp:100};amNpcH.set(gr,s)}s.hp-=34;
+  try{puff(gr.position.x,1.3,gr.position.z,.4,.5,0xff5555)}catch(e){}
+  if(s.hp<=0){s.hp=100;bumpOne(gr,Math.sin(h),Math.cos(h),16,9);toast('💫 Citizen down')}else toast('💥 Citizen hit · '+Math.max(0,s.hp)+'%');
+  amNpcF.set(gr,{t:8,fx:pos.x,fz:pos.z});AMB.forEach(o=>{const q=o.g;if(q&&q.visible&&q!==gr&&Math.hypot(q.position.x-gr.position.x,q.position.z-gr.position.z)<30)amNpcF.set(q,{t:7,fx:pos.x,fz:pos.z})})};
+ const amNpcFlee=(dt)=>{amNpcF.forEach((f,gr)=>{f.t-=dt;if(f.t<=0){amNpcF.delete(gr);return}if(kd.has(gr))return;const dx=gr.position.x-f.fx,dz=gr.position.z-f.fz,d=Math.hypot(dx,dz)||1;const nx=gr.position.x+dx/d*5.5*dt,nz=gr.position.z+dz/d*5.5*dt;if(!waterAt(nx,nz)){const rr=resolve(nx,nz,.5,0);gr.position.x=rr[0];gr.position.z=rr[1]}gr.rotation.y=Math.atan2(dx,dz);try{animAvatar(gr,1,clock,0)}catch(e){}})};
  // --- C4 button ---
+ let fmBtn=null;
+ try{fmBtn=document.createElement('button');fmBtn.id='amfm';fmBtn.textContent='🎖';fmBtn.style.cssText='position:absolute;left:10px;top:34%;z-index:14;display:none;width:50px;height:50px;border-radius:50%;border:1.5px solid #bbf7d0;background:#14532dd9;color:#fff;font-size:22px;box-shadow:0 4px 14px #0008;padding:0';root.appendChild(fmBtn);
+  ['touchstart','pointerdown','mousedown'].forEach(ev=>fmBtn.addEventListener(ev,e=>e.stopPropagation(),{passive:true}));
+  fmBtn.addEventListener('pointerdown',e=>{e.preventDefault();const ks=Object.keys(FORMS);if(SQ.mode!=='follow'&&SQ.mode!=='post'){SQ.mode='follow'}else SQ.form=ks[(ks.indexOf(SQ.form)+1)%ks.length];toast('🎖 '+FORMS[SQ.form][1]+' formation · '+(SQ.mode==='follow'?'following you':'holding'))})}catch(e){}
+ let fmT=0;
+ const fmStep=(dt)=>{fmT-=dt;if(fmT>0||!fmBtn)return;fmT=.5;let has=false;for(const k in islData){const q=islData[k];if(q&&q.mine&&q.sold>0)has=true}fmBtn.style.display=has&&!vh&&!drv&&zone==='out'?'block':'none'};
  let c4Btn=null,c4Busy=false;
  try{c4Btn=document.createElement('button');c4Btn.id='amc4';c4Btn.textContent='💣';c4Btn.style.cssText='position:absolute;right:10px;top:36%;z-index:14;display:none;width:54px;height:54px;border-radius:50%;border:1.5px solid #fecaca;background:#7f1d1d;color:#fff;font-size:24px;box-shadow:0 4px 14px #0008;padding:0';root.appendChild(c4Btn);
   ['touchstart','pointerdown','mousedown'].forEach(ev=>c4Btn.addEventListener(ev,e=>e.stopPropagation(),{passive:true}));
@@ -7148,7 +7162,7 @@ try{
  // --- island office panel ---
  const iMoney=(n)=>'🪙 '+Number(n).toLocaleString();
  const iSnap=(v)=>Math.round(v*2)/2;
- let islTab='build';
+ let islTab='build',armDemo=null;
  const openIsl=async(id)=>{iMyId=id;await islPoll();renderIsl(id)};
  const renderIsl=(id)=>{const d=ISL.find(x=>x.id===id),st=islData[id]||{};const oe=ORE[d.ore];
   let h='<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:16px">'+(d.kind==='bandit'?'☠':'🏝')+' '+iEsc(d.name)+'</b><button class="cx">Close</button></div>';
@@ -7161,11 +7175,11 @@ try{
    const mine=ISL.filter(x=>(islData[x.id]||{}).mine);if(mine.length)h+='<div class="row"><button class="pri" data-i="war" data-f="'+mine[0].id+'">⚔ Attack with '+iEsc(mine[0].name)+' army</button></div>'
   }else{
    h+='<p style="margin:6px 0;font-size:13px">👑 <b>You are the President</b><br>🎖 '+st.sold+' soldiers · 🪖 '+st.tank+' tanks · ✈️ '+st.jet+' jets · 🏗 '+(st.b||[]).length+' buildings</p>';
-   h+='<div class="row">'+['build','army','war','mine'].map(t=>'<button data-t="'+t+'" '+(islTab===t?'class="pri"':'')+'>'+({build:'🏗 Build',army:'🎖 Army',war:'⚔ War',mine:'⛏ Mine'})[t]+'</button>').join('')+'</div>';
-   if(islTab==='build'){h+='<p style="margin:6px 0;font-size:12px;opacity:.8">Stand where you want it on the island, then tap. It goes 3m in front of you.</p><div class="row">'+Object.keys(KINDS_I).map(k=>'<button data-i="build" data-k="'+k+'">'+KINDS_I[k][0]+' '+KINDS_I[k][1]+' '+iMoney(KINDS_I[k][2])+'</button>').join('')+'</div>'}
-   if(islTab==='army'){h+='<p style="margin:6px 0;font-size:12px;opacity:.8">Needs a military base. Soldiers guard the base; tanks, a fighter jet (carries 20 soldiers) and a chopper wait there for you.</p><div class="row"><button data-i="train" data-k="soldier" data-n="5">🎖 +5 soldiers '+iMoney(750)+'</button><button data-i="train" data-k="tank" data-n="1">🪖 Tank '+iMoney(1500)+'</button><button data-i="train" data-k="jet" data-n="1">✈️ Fighter jet '+iMoney(6000)+'</button></div><p style="margin:8px 0 4px;font-size:13px"><b>Military command</b></p><div class="row">'+['guard','follow','hold'].map(m=>'<button data-i="cmd" data-m="'+m+'" '+(SQ.mode===m?'class="pri"':'')+'>'+({guard:'🛡 Guard base',follow:'🏃 Follow me',hold:'✋ Hold position'})[m]+'</button>').join('')+'</div>'}
+   h+='<div class="row">'+['build','army','war','mine'].map(t=>'<button data-t="'+t+'" '+(islTab===t?'class="pri"':'')+'>'+({build:'🏗 Build',army:'🎖 Army',war:'⚔ War',mine:'💰 Income'})[t]+'</button>').join('')+'</div>';
+   if(islTab==='build'){h+='<p style="margin:6px 0;font-size:12px;opacity:.8">Stand where you want it on the island and face the way it should point, then tap. It goes 3m in front of you. Houses pay rent, towers shoot trespassers, barracks raise your army size.</p><div class="row">'+Object.keys(KINDS_I).map(k=>'<button data-i="build" data-k="'+k+'">'+KINDS_I[k][0]+' '+KINDS_I[k][1]+' '+iMoney(KINDS_I[k][2])+'</button>').join('')+'</div>';const mb=(st.b||[]).slice().sort((a,b)=>Math.hypot(a.x-pos.x,a.z-pos.z)-Math.hypot(b.x-pos.x,b.z-pos.z)).slice(0,6);if(mb.length)h+='<p style="margin:8px 0 4px;font-size:13px"><b>Nearest buildings</b></p>'+mb.map(b=>'<div class="row" style="align-items:center"><span style="flex:1;font-size:12px">'+((KINDS_I[b.k]||['?'])[0])+' '+((KINDS_I[b.k]||['','?'])[1])+' · '+b.hp+'/'+(BH[b.k]||300)+' hp · '+Math.round(Math.hypot(b.x-pos.x,b.z-pos.z))+'m</span><button data-i="repair" data-b="'+b.id+'">🔧</button><button data-i="demo" data-b="'+b.id+'">🗑</button></div>').join('')}
+   if(islTab==='army'){h+='<p style="margin:6px 0;font-size:12px;opacity:.8">Needs a military base. Barracks raise the army cap (30 + 20 each). Soldiers guard the base; tanks, a fighter jet (carries 20 soldiers) and a chopper wait there for you.</p><div class="row"><button data-i="train" data-k="soldier" data-n="5">🎖 +5 soldiers '+iMoney(750)+'</button><button data-i="train" data-k="tank" data-n="1">🪖 Tank '+iMoney(1500)+'</button><button data-i="train" data-k="jet" data-n="1">✈️ Fighter jet '+iMoney(6000)+'</button></div><p style="margin:8px 0 4px;font-size:13px"><b>Military command</b></p><div class="row">'+['guard','follow','post','hold'].map(m=>'<button data-i="cmd" data-m="'+m+'" '+(SQ.mode===m?'class="pri"':'')+'>'+({guard:'🛡 Guard base',follow:'🏃 Follow me',post:'📍 Form up here',hold:'✋ Hold'})[m]+'</button>').join('')+'</div><p style="margin:8px 0 4px;font-size:13px"><b>Formation</b> (up to 20 visible soldiers)</p><div class="row">'+Object.keys(FORMS).map(f=>'<button data-i="form" data-f="'+f+'" '+(SQ.form===f?'class="pri"':'')+'>'+FORMS[f][0]+' '+FORMS[f][1]+'</button>').join('')+'</div>'}
    if(islTab==='war'){const others=ISL.filter(x=>x.id!==id&&(islData[x.id]||{}).owned&&!(islData[x.id]||{}).mine);h+='<p style="margin:6px 0;font-size:12px;opacity:.8">Command your army to attack from here, or fly the fighter jet near the target and tap 🪂 to drop 20 troops (+25% attack). Cooldown '+(st.warIn||0)+'s.</p>'+(others.length?'<div class="row">'+others.map(x=>'<button data-i="war" data-f="'+id+'" data-to="'+x.id+'">⚔ '+iEsc(x.name)+' ('+iEsc((islData[x.id]||{}).presName)+')</button>').join('')+'</div>':'<p style="font-size:13px">No other island has a president to fight yet.</p>')}
-   if(islTab==='mine'){h+=oe?'<p style="margin:6px 0;font-size:13px">'+oe[0]+' mine income: '+iMoney(st.oreReady||0)+' ready (max 12h).</p><div class="row"><button class="pri" data-i="collect">Collect</button></div>':'<p style="margin:6px 0;font-size:13px">This island has no minerals.</p>'}
+   if(islTab==='mine'){h+='<p style="margin:6px 0;font-size:13px">Income ready: <b>'+iMoney(st.oreReady||0)+'</b> (stores up to 12h).<br><span style="opacity:.8;font-size:12px">'+(oe?'⛏ A mine on '+oe[0]+' pays well. ':'This island has no minerals. ')+'🏠 Each house pays 🪙 60/hour rent.</span></p><div class="row"><button class="pri" data-i="collect">Collect</button></div>'}
   }
   const p=openPanel(h);const done=async(fn)=>{try{const r=await fn();if(r&&r.msg)toast(r.msg);await islPoll();if(r&&r.win!==undefined){warFx(r.to||'',r)}}catch(e){toast(e.message)}if(panel===p)renderIsl(id)};
   p.onclick=(e)=>{const b=e.target.closest('button');if(!b)return;if(b.classList.contains('cx')){closePanel();return}
@@ -7173,13 +7187,16 @@ try{
    const a=b.dataset.i;if(!a)return;
    if(a==='buy')done(()=>api('isl/buy',{id}));
    else if(a==='claim')done(()=>api('isl/claim',{id}));
-   else if(a==='build'){const fx=pos.x+Math.sin(pos.h)*3,fz=pos.z+Math.cos(pos.h)*3;done(()=>api('isl/build',{id,k:b.dataset.k,x:iSnap(fx),z:iSnap(fz)}))}
+   else if(a==='build'){const fx=pos.x+Math.sin(pos.h)*3,fz=pos.z+Math.cos(pos.h)*3,rr=((Math.round(pos.h/(Math.PI/2))%4)+4)%4;done(()=>api('isl/build',{id,k:b.dataset.k,x:iSnap(fx),z:iSnap(fz),r:rr}))}
+   else if(a==='repair')done(()=>api('isl/repair',{id,bid:b.dataset.b}));
+   else if(a==='demo'){if(armDemo!==b.dataset.b){armDemo=b.dataset.b;toast('Tap 🗑 again to demolish (50% refund)');return}armDemo=null;done(()=>api('isl/demolish',{id,bid:b.dataset.b}))}
    else if(a==='train')done(()=>api('isl/train',{id,k:b.dataset.k,n:+b.dataset.n||1}));
    else if(a==='collect')done(()=>api('isl/collect',{id}));
-   else if(a==='cmd'){SQ.mode=b.dataset.m;toast('🎖 Command: '+b.dataset.m);renderIsl(id)}
+   else if(a==='cmd'){SQ.mode=b.dataset.m;if(SQ.mode==='post')SQ.anchor={x:pos.x,z:pos.z,h:pos.h};toast('🎖 Command: '+b.dataset.m);renderIsl(id)}
+   else if(a==='form'){SQ.form=b.dataset.f;if(SQ.mode==='guard'||SQ.mode==='hold')SQ.mode='follow';toast('🎖 Formation: '+FORMS[SQ.form][1]);renderIsl(id)}
    else if(a==='war'){const from=b.dataset.f,to=b.dataset.to||id;done(async()=>{const r=await api('isl/war',{from,to,n:999,via:'cmd'});r.to=to;return r})}}};
  let ipt=0;
- const islFrame=(dt)=>{ipt-=dt;if(ipt<=0){let near=false;for(const k in IS){if(Math.hypot(pos.x-IS[k].d.x,pos.z-IS[k].d.z)<420)near=true}ipt=near?5:20;islPoll()}soldStep(dt);c4Step(dt);
+ const islFrame=(dt)=>{ipt-=dt;if(ipt<=0){let near=false;for(const k in IS){if(Math.hypot(pos.x-IS[k].d.x,pos.z-IS[k].d.z)<420)near=true}ipt=near?5:20;islPoll()}soldStep(dt);c4Step(dt);fmStep(dt);amNpcFlee(dt);
   for(const k in IS){const I=IS[k];if(!I.bm.size)continue;I.bm.forEach(e=>{if(e.hp<e.max*.5){e.sm-=dt;if(e.sm<=0){e.sm=2.6;fire(e.b.x,e.b.k==='tower'?6:3,e.b.z,3,.8)}}})}};
  window.__cxDebug=cx}
  applyQ();enterWorld('out');
@@ -11085,4 +11102,33 @@ html:root #app.reels-mode .reel .rail .rfplus{font-size:0!important}
 html:root #app.reels-mode .reel .rail .rfplus::before{content:"+";font:700 14px/18px system-ui;color:#fff}
 html:root #app.reels-mode .reel .rail .ra{position:relative}
 html:root #app.reels-mode .reel .rail .rfplus{top:auto!important;bottom:-8px!important;left:50%!important;right:auto!important;background:#fe2c55!important;border-radius:50%;display:grid;place-items:center;padding:0}
+</style>
+<script>
+window.rlPlay=function(video,section){try{video.muted=mut}catch(e){}
+ return video.play().then(function(){section.classList.remove('paused')}).catch(function(){
+  mut=true;video.muted=true;return video.play().then(function(){section.classList.remove('paused');window.rlSoundOnTap()}).catch(function(){section.classList.add('paused')})})};
+window.rlSoundOnTap=function(){if(window.__rlTap)return;window.__rlTap=1;
+ document.querySelectorAll('[data-a=mu]').forEach(function(m){m.textContent='🔇'});
+ var evs=['pointerdown','touchend','keydown','click'];
+ var off=function(){evs.forEach(function(ev){document.removeEventListener(ev,go,true)});window.__rlTap=0};
+ var go=function(e){if(e&&e.target&&e.target.closest&&e.target.closest('[data-a=mu]')){off();return}
+  if(localStorage.getItem('am_mut')==='1'){off();return}
+  mut=false;document.querySelectorAll('.reel video').forEach(function(v){v.muted=false;if(v.paused&&v.closest('.reel')&&!v.closest('.reel').classList.contains('paused')){}});
+  document.querySelectorAll('[data-a=mu]').forEach(function(m){m.textContent='🔊'});off()};
+ evs.forEach(function(ev){document.addEventListener(ev,go,true)})};
+</script>
+<style id="am-snd-css">
+html:root #app.reels-mode .reel .am-snd{position:absolute;z-index:6;top:calc(env(safe-area-inset-top,0px) + 54px);left:12px;width:36px;height:36px;border:0;border-radius:50%;background:#0007;color:#fff;font-size:17px;display:grid;place-items:center;padding:0}
+</style>
+<script>
+(function(){var q=0,ins=function(){q=0;document.querySelectorAll('.reel').forEach(function(r){if(!r.querySelector('[data-a=mu]')){var b=document.createElement('button');b.className='am-snd';b.setAttribute('data-a','mu');b.setAttribute('aria-label','Sound');b.textContent=(typeof mut!=='undefined'&&mut)?'🔇':'🔊';r.insertBefore(b,r.firstChild)}})};
+ new MutationObserver(function(){if(!q){q=1;requestAnimationFrame(ins)}}).observe(document.body,{childList:true,subtree:true});ins()})();
+</script>
+<style id="am-rfplus-fix">
+html:root #app.reels-mode .reel .rail .rfplus{width:18px!important;height:18px!important;min-width:0!important;min-height:0!important;padding:0!important;margin:0 0 0 -9px!important;line-height:18px!important;font-size:0!important;border:0!important}
+html:root #app.reels-mode .reel .rail .rfplus::before{content:"+";font:700 14px/18px system-ui;color:#fff}
+</style>
+<style id="am-rfplus-fix2">
+html:root #app.reels-mode .reel .rail .rfplus{font-size:14px!important;font-weight:700!important;color:#fff!important;display:flex!important;align-items:center!important;justify-content:center!important}
+html:root #app.reels-mode .reel .rail .rfplus::before,html:root #app.reels-mode .reel .rail .rfplus::after{content:none!important}
 </style>
